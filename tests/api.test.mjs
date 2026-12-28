@@ -1,0 +1,98 @@
+// Contrôle de non-régression : « npm run build && npm test ». Utilise un dossier temporaire, jamais data/.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const PORT = 3999, B = `http://127.0.0.1:${PORT}/api/`, PASS = 'motdepasse-de-test';
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bin-test-'));
+
+// Base au format de la première version, pour vérifier que la mise à jour conserve les données.
+function oldDatabase() {
+  fs.mkdirSync(path.join(dir, 'files'));
+  fs.writeFileSync(path.join(dir, 'files', 'ancien'), '%PDF-1.4 ancien');
+  const d = new DatabaseSync(path.join(dir, 'bin.db'));
+  d.exec(`CREATE TABLE users(id INTEGER PRIMARY KEY, name TEXT, email TEXT UNIQUE, pass TEXT, role TEXT, pole TEXT, perms TEXT, president INTEGER DEFAULT 0, active INTEGER DEFAULT 1);
+    CREATE TABLE sessions(token TEXT PRIMARY KEY, uid INTEGER, expires INTEGER);
+    CREATE TABLE records(id INTEGER PRIMARY KEY, kind TEXT, data TEXT, author TEXT, uid INTEGER, created TEXT, updated TEXT, deleted INTEGER DEFAULT 0);
+    CREATE TABLE audit(id INTEGER PRIMARY KEY, at TEXT, user TEXT, action TEXT, detail TEXT)`);
+  const salt = 'ab', h = salt + ':' + crypto.scryptSync(PASS, salt, 64).toString('hex');
+  d.prepare("INSERT INTO users(name,email,pass,role,pole,perms,president) VALUES('President','p@test.local',?,'Président-Fondateur','Direction Générale','{}',1)").run(h);
+  d.prepare("INSERT INTO records(kind,data,author,uid,created,updated) VALUES('doc',?,'President',1,'2026-01-01','2026-01-01')").run(JSON.stringify({ name: 'Ancien document', stored: 'ancien', filename: 'ancien.pdf' }));
+  d.close();
+}
+
+function client() {
+  let cookie = '';
+  const call = async (url, body, method = body ? 'POST' : 'GET') => {
+    const r = await fetch(B + url, { method, headers: cookie ? { cookie } : {}, body: body instanceof FormData || typeof body === 'undefined' ? body : JSON.stringify(body) });
+    if (r.headers.get('set-cookie')) cookie = r.headers.get('set-cookie').split(';')[0];
+    return r;
+  };
+  call.data = async () => (await call('data')).json();
+  call.save = (kind, data, files = {}, id) => {
+    const f = new FormData(); f.set('kind', kind); f.set('data', JSON.stringify(data));
+    for (const [k, name] of Object.entries(files)) f.set('file_' + k, new Blob(['%PDF-1.4 test']), name);
+    return call('record' + (id ? '/' + id : ''), f);
+  };
+  return call;
+}
+
+test('portail', async t => {
+  oldDatabase();
+  const server = spawn('node_modules/.bin/next', ['start', '-p', String(PORT)], { env: { ...process.env, BIN_DATA: dir, SETUP_KEY: '' }, stdio: 'ignore' });
+  t.after(() => { server.kill(); fs.rmSync(dir, { recursive: true, force: true }); });
+  for (let i = 0; i < 60; i++) { try { await fetch(B + 'data'); break; } catch { await new Promise(r => setTimeout(r, 500)); } }
+
+  const president = client(), member = client();
+  assert.equal((await president('login', { email: 'p@test.local', password: PASS })).status, 200);
+
+  await t.test('les anciennes données restent accessibles', async () => {
+    const d = await president.data(), doc = d.records.find(r => r.kind === 'doc');
+    assert.equal(await (await president(`file/${doc.id}/file`)).text(), '%PDF-1.4 ancien');
+  });
+
+  await t.test('dépense : facture obligatoire', async () => {
+    const x = { name: 'Achat de test', amount: '2500', status: 'À payer' };
+    assert.equal((await president.save('expense', x)).status, 400);
+    assert.equal((await president.save('expense', x, { file: 'facture.pdf' })).status, 200);
+  });
+
+  await t.test('tableau personnalisé avec fichier', async () => {
+    const s = await (await president.save('sheet', { pole: 'finance', name: 'Tableau', columns: [{ label: 'Objet', type: 'text' }, { label: 'Pièce', type: 'file' }] })).json();
+    const col = (await president.data()).records.find(r => r.id === s.id).data.columns;
+    assert.equal((await president.save('row', { sheet: s.id, values: { [col[0].k]: 'ligne' } }, { [col[1].k]: 'piece.pdf' })).status, 200);
+  });
+
+  await t.test('droits, tableau de bord sans finances, comptes réservés', async () => {
+    await president.save('news', { name: 'Information', description: 'Pour tous' });
+    assert.equal((await president('users', { name: 'Membre', email: 'm@test.local', password: PASS, role: 'Membre', perms: {} })).status, 200);
+    assert.equal((await member('login', { email: 'm@test.local', password: PASS })).status, 200);
+    const d = await member.data();
+    assert.ok(!d.records.some(r => ['expense', 'op', 'sheet', 'row', 'doc'].includes(r.kind)), 'aucune donnée des pôles');
+    assert.equal(d.news.length, 1);
+    assert.doesNotMatch(JSON.stringify([d.overview, d.news, d.notifications]), /2500|Achat de test|Ancien document/);
+    assert.equal(d.audit.length, 0);
+    assert.equal((await member('users', { name: 'x', email: 'x@test.local', password: PASS })).status, 403);
+    assert.equal((await member.save('expense', { name: 'x', amount: '1' }, { file: 'f.pdf' })).status, 403);
+    const expense = (await president.data()).records.find(r => r.kind === 'expense');
+    assert.equal((await member(`file/${expense.id}/file`)).status, 404);
+    assert.equal((await member('password', { old: PASS, password: 'autre-mot-de-passe' })).status, 404);
+    assert.equal((await member('message', { to: 'a@b.c' })).status, 404);
+  });
+
+  await t.test('notification pour les personnes autorisées', async () => {
+    const id = (await president.data()).users.find(u => u.email === 'm@test.local').id;
+    await president('users', { id, name: 'Membre', email: 'm@test.local', role: 'Membre', active: true, perms: { finance: ['view'] } });
+    await new Promise(r => setTimeout(r, 20));
+    await president.save('expense', { name: 'Nouvel achat', amount: '10', status: 'À payer' }, { file: 'f.pdf' });
+    const d = await member.data();
+    assert.ok(d.notifications.some(n => n.name === 'Nouvel achat' && n.unread));
+    await member('seen', {});
+    assert.ok((await member.data()).notifications.every(n => !n.unread));
+  });
+});
