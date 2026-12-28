@@ -54,7 +54,7 @@ export const KINDS: Record<string, Kind> = {
     f: [f('name', NAME), f('channel', ['Canal', 'Channel']), f('date', ['Date de publication', 'Publication date'], 'date'), f('status', ['Statut', 'Status'], 'select', [['Idée', 'Idea'], ['En préparation', 'In preparation'], ['Programmée', 'Scheduled'], ['Publiée', 'Published']]), f('description', ['Texte', 'Copy'], 'area'), FILE(['Visuel', 'Visual'])] },
 
   project: { m: 'portfolio', l: ['Projets', 'Projects'], cols: ['company', 'name', 'status'],
-    f: [f('company', ['Entreprise concernée', 'Target company']), f('name', ['Nom du projet', 'Project name']), f('description', ['Présentation', 'Overview'], 'area'), f('status', ['Avancement', 'Progress'], 'select', [['En préparation', 'In preparation'], ['À proposer', 'To be proposed'], ['Proposé', 'Proposed'], ['Retenu', 'Selected'], ['Non retenu', 'Not selected']])] },
+    f: [f('company', ['Entreprise concernée', 'Target company']), f('name', ['Nom du projet', 'Project name']), f('status', ['Avancement', 'Progress'], 'select', [['En préparation', 'In preparation'], ['À proposer', 'To be proposed'], ['Proposé', 'Proposed'], ['Retenu', 'Selected'], ['Non retenu', 'Not selected']])] },
 };
 export const COLUMN_TYPES: Record<string, L> = { text: ['Texte', 'Text'], number: ['Nombre', 'Number'], money: ['Montant (FCFA)', 'Amount (FCFA)'], date: ['Date', 'Date'], file: ['Fichier', 'File'] };
 

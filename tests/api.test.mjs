@@ -33,6 +33,7 @@ function client() {
     if (r.headers.get('set-cookie')) cookie = r.headers.get('set-cookie').split(';')[0];
     return r;
   };
+  call.cookie = () => cookie;
   call.data = async () => (await call('data')).json();
   call.save = (kind, data, files = {}, id) => {
     const f = new FormData(); f.set('kind', kind); f.set('data', JSON.stringify(data));
@@ -83,6 +84,23 @@ test('portail', async t => {
     assert.equal((await member(`file/${expense.id}/file`)).status, 404);
     assert.equal((await member('password', { old: PASS, password: 'autre-mot-de-passe' })).status, 404);
     assert.equal((await member('message', { to: 'a@b.c' })).status, 404);
+  });
+
+  await t.test('consulter permet l’aperçu, pas le téléchargement', async () => {
+    const id = (await president.data()).users.find(u => u.email === 'm@test.local').id;
+    const rights = perms => president('users', { id, name: 'Membre', email: 'm@test.local', role: 'Membre', active: true, perms });
+    await rights({ finance: ['view'] });
+    const url = `file/${(await president.data()).records.find(r => r.kind === 'expense').id}/file`;
+    assert.equal((await member(url)).status, 200);
+    assert.equal((await member(url + '?dl=1')).status, 403);
+    const p = await (await president.save('project', { company: 'Entreprise', name: 'Projet' })).json();
+    await fetch(B + 'media/' + p.id, { method: 'POST', body: '%PDF-1.4 projet', headers: { cookie: president.cookie(), 'x-filename': 'projet.pdf' } });
+    const media = `media/${p.id}/${(await president.data()).records.find(r => r.id === p.id).data.media[0].id}`;
+    assert.equal((await member(media)).status, 200);
+    assert.equal((await member(media + '?dl=1')).status, 403);
+    await rights({ finance: ['view', 'download'], portfolio: ['download'] });
+    assert.equal((await member(url + '?dl=1')).status, 200);
+    assert.equal((await member(media + '?dl=1')).status, 200);
   });
 
   await t.test('notification pour les personnes autorisées', async () => {

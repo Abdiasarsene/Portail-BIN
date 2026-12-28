@@ -4,6 +4,7 @@ import { Plus, Search, Download, Pencil, Trash2, FileText, Briefcase, Upload, Ar
 import { KINDS, MODULES, ROLES, ACTIONS, PUBLIC_MODULES } from '../lib/schema';
 import { useApp, Drawer, Empty, Panel, Stats, List, Bars, Orbit, initials, ACCEPT } from './ui';
 import { useFormat } from './records';
+import { FileLink, canPreview } from './viewer';
 
 const soon = (d: string) => d && new Date(d).getTime() - Date.now() < 30 * 864e5;
 
@@ -78,11 +79,18 @@ export function Portfolio() {
   const k = KINDS.project, projects = records.filter((r: any) => r.kind === 'project'), q = search.toLowerCase();
   const names = [...new Set<string>(projects.map((p: any) => p.data.company))].sort((a, b) => a.localeCompare(b));
   const shown = projects.filter((p: any) => p.data.company === company && (p.data.name + ' ' + (p.data.description || '')).toLowerCase().includes(q));
-  const src = (p: any, m: any) => `/api/media/${p.id}/${m.id}`;
+  const src = (p: any, m: any) => `/api/media/${p.id}/${m.id}`, download = can('portfolio', 'download');
   async function save(e: any) {
     e.preventDefault(); const data = Object.fromEntries(new FormData(e.target)) as any, out = new FormData();
     out.set('kind', 'project'); out.set('data', JSON.stringify(data));
-    if (await send('record' + (edit.id ? '/' + edit.id : ''), out)) { setEdit(null); setCompany(data.company.trim()); setSearch(''); }
+    const pdf = data.pdf as File | undefined; delete data.pdf; out.set('data', JSON.stringify(data));
+    if (edit.id) { if (await send('record/' + edit.id, out)) { setEdit(null); setCompany(data.company.trim()); setSearch(''); } return; }
+    if (!pdf?.size || !/\.pdf$/i.test(pdf.name)) return setMsg('Importez le PDF du projet.');
+    clear(); setBusy(pdf.name);
+    const r = await fetch('/api/record', { method: 'POST', body: out }).catch(() => null), j = await r?.json().catch(() => null);
+    if (!r?.ok) { setBusy(''); return setMsg(j?.error || 'Erreur serveur.'); }
+    setEdit(null); setCompany(data.company.trim()); setSearch('');
+    await upload(j.id, [pdf]);
   }
   async function upload(id: number, files: File[]) {
     clear();
@@ -110,15 +118,15 @@ export function Portfolio() {
           <div className="project-head"><div><h3>{p.data.name}</h3>{p.data.status && <span className="badge soft">{text(k.f.find(f => f.k === 'status'), p.data.status)}</span>}</div>
             <div>{can('portfolio', 'edit') && <button className="icon" aria-label={t('Modifier le projet')} onClick={() => { clear(); setEdit(p); }}><Pencil /></button>}{can('portfolio', 'delete') && <button className="icon" aria-label={t('Supprimer')} onClick={() => confirm(t('Supprimer ce projet ?')) && send('record/' + p.id, undefined, 'DELETE')}><Trash2 /></button>}</div></div>
           {p.data.description && <p className="description">{p.data.description}</p>}
-          {visuals.length > 0 && <div className="gallery">{visuals.map(m => <figure key={m.id}>{/^(mp4|webm)$/.test(m.ext) ? <video src={src(p, m)} controls preload="metadata" /> : <a href={src(p, m)} target="_blank"><img src={src(p, m)} alt={m.name} loading="lazy" /></a>}<figcaption><span>{m.name}</span><a className="icon" href={src(p, m) + '?dl=1'} aria-label={t('Télécharger')}><Download /></a>{remove(m)}</figcaption></figure>)}</div>}
-          {docs.length > 0 && <ul className="list">{docs.map(m => <li key={m.id}><span className="ico"><FileText /></span><div>{m.ext === 'pdf' ? <a href={src(p, m)} target="_blank"><b>{m.name}</b></a> : <b>{m.name}</b>}<small>{(m.size / 1048576).toFixed(1)} Mo</small></div><span className="spacer" /><a className="icon" href={src(p, m) + '?dl=1'} aria-label={t('Télécharger')}><Download /></a>{remove(m)}</li>)}</ul>}
+          {visuals.length > 0 && <div className="gallery">{visuals.map(m => <figure key={m.id}>{/^(mp4|webm)$/.test(m.ext) ? <video src={src(p, m)} controls controlsList={download ? undefined : 'nodownload'} onContextMenu={download ? undefined : e => e.preventDefault()} preload="metadata" /> : <FileLink url={src(p, m)} name={m.name} download={download}><img src={src(p, m)} alt={m.name} loading="lazy" draggable={false} /></FileLink>}<figcaption><span>{m.name}</span>{download && <a className="icon" href={src(p, m) + '?dl=1'} aria-label={t('Télécharger')}><Download /></a>}{remove(m)}</figcaption></figure>)}</div>}
+          {docs.length > 0 && <ul className="list">{docs.map(m => <li key={m.id}><span className="ico"><FileText /></span><div>{canPreview(m.name) ? <FileLink url={src(p, m)} name={m.name} download={download}><b>{m.name}</b></FileLink> : <b>{m.name}</b>}<small>{(m.size / 1048576).toFixed(1)} Mo</small></div><span className="spacer" />{download && <a className="icon" href={src(p, m) + '?dl=1'} aria-label={t('Télécharger')}><Download /></a>}{remove(m)}</li>)}</ul>}
           {!media.length && <p className="muted">{t('Aucun fichier joint.')}</p>}
           {(can('portfolio', 'add') || can('portfolio', 'edit')) && <label className="btn ghost upload"><Upload />{t('Ajouter des fichiers')}<input type="file" multiple disabled={!!busy} accept={ACCEPT} onChange={e => { const el = e.target; if (el.files?.length) upload(p.id, Array.from(el.files)).then(() => { el.value = ''; }); }} /></label>}
         </section>; })}</>}
     {edit && <Drawer title={t(edit.id ? 'Modifier le projet' : 'Nouveau projet')} close={() => setEdit(null)}><form key={edit.id || 'new'} onSubmit={save}>
-      {k.f.map(f => <label key={f.k}>{tl(f.l)}{f.t === 'area' ? <textarea name={f.k} rows={5} defaultValue={edit.data[f.k]} /> : f.t === 'select' ? <select name={f.k} defaultValue={edit.data[f.k]}>{f.o.map((o: any) => <option key={o[0]} value={o[0]}>{tl(o)}</option>)}</select> : <input name={f.k} required list={f.k === 'company' ? 'companies' : undefined} defaultValue={edit.data[f.k]} />}</label>)}
+      {k.f.map(f => <label key={f.k}>{tl(f.l)}{f.t === 'select' ? <select name={f.k} defaultValue={edit.data[f.k]}>{f.o.map((o: any) => <option key={o[0]} value={o[0]}>{tl(o)}</option>)}</select> : <input name={f.k} required list={f.k === 'company' ? 'companies' : undefined} defaultValue={edit.data[f.k]} />}</label>)}
       <datalist id="companies">{names.map(n => <option key={n} value={n} />)}</datalist>
-      <p className="muted small">{t('Les fichiers s’ajoutent sur la fiche du projet après l’enregistrement (200 Mo maximum chacun).')}</p>
+      {!edit.id && <label>{t('PDF du projet')}<input type="file" name="pdf" accept=".pdf" required /><small>{t('200 Mo maximum.')}</small></label>}
       <button className="btn">{t('Enregistrer')}</button></form></Drawer>}
   </>;
 }
@@ -133,7 +141,7 @@ export function Account() {
 export function Admin({ tab }: { tab: number }) {
   const { t, tl, users, audit, send, clear, locale } = useApp();
   const [edit, setEdit] = useState<any>(null);
-  const boxes = (m: string) => Object.keys(ACTIONS).filter(a => !(a === 'view' && PUBLIC_MODULES.includes(m)) && !(a === 'download' && PUBLIC_MODULES.includes(m)));
+  const boxes = (m: string) => Object.keys(ACTIONS).filter(a => !(a === 'view' && PUBLIC_MODULES.includes(m)));
   async function save(e: any) {
     e.preventDefault(); const fd = new FormData(e.target), x: any = Object.fromEntries(fd);
     x.id = edit.id; x.active = fd.has('active');

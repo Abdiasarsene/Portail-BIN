@@ -71,8 +71,10 @@ async function addMedia(req: Request, u: any, pid: number) {
   return Response.json({ ok: 1 });
 }
 // Lecture par segments, affichage en ligne (images, vidéos, PDF) ou téléchargement.
-function serve(req: Request, stored: string, name: string, dl: boolean) {
+function serve(req: Request, stored: string, name: string, dl: boolean, mayDownload: boolean) {
   const type = TYPES[extOf(name)]?.[0] || 'application/octet-stream', file = `${FILES}/${stored}`, size = fs.statSync(file).size;
+  // Sans le droit « Télécharger » : aperçu dans le portail seulement, jamais de fichier joint ni d'ouverture directe.
+  if (!mayDownload && (dl || !/^(image|video)\/|pdf$/.test(type) || /^(document|iframe|embed|object)$/.test(req.headers.get('sec-fetch-dest') || ''))) fail('Permission insuffisante.', 403);
   const inline = !dl && /^(image|video)\/|pdf$/.test(type);
   const h: Record<string, string> = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, no-store', 'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name)}` };
   const range = req.headers.get('range')?.match(/bytes=(\d*)-(\d*)/);
@@ -173,14 +175,14 @@ async function handle(req: Request, path: string[]) {
       fs.rmSync(`${FILES}/${m.id}`, { force: true });
       await log(u.email, 'Fichier supprimé', `${p.data.name} : ${m.name}`); return Response.json({ ok: 1 });
     }
-    if (dl) await log(u.email, 'Téléchargement', `${p.data.name} : ${m.name}`);
-    return serve(req, m.id, m.name, dl);
+    if (dl && can(u, 'portfolio', 'download')) await log(u.email, 'Téléchargement', `${p.data.name} : ${m.name}`);
+    return serve(req, m.id, m.name, dl, can(u, 'portfolio', 'download'));
   }
   if (a === 'file' && method === 'GET') {
     const r = target(), file = r.data.files?.[c] || fail('Fichier introuvable.', 404);
-    if (!can(u, moduleOf(r, all)!, 'download')) fail('Permission insuffisante.', 403);
-    if (dl) await log(u.email, 'Téléchargement', file.name);
-    return serve(req, file.stored, file.name, dl);
+    const allowed = can(u, moduleOf(r, all)!, 'download');
+    if (dl && allowed) await log(u.email, 'Téléchargement', file.name);
+    return serve(req, file.stored, file.name, dl, allowed);
   }
   if (a === 'comment') {
     const r = target();

@@ -129,4 +129,11 @@ nav button span{flex:1}nav button .lock{width:14px;height:14px;opacity:.6}
 .auth-brand h1{font-size:clamp(26.5px,3.0vw,39.5px)}
 .auth-brand .sub{font-size:clamp(15px,1.3vw,18px);font-weight:700;margin:0;opacity:1}.auth-brand h1+.sub{margin-top:22px}
 .auth-brand .third{font-size:14.5px;margin-top:22px;opacity:.88}
-.auth-form form{max-width:410px}
+.auth-form form{max-width:410px}.filelink{background:none;border:0;padding:0;color:var(--b);text-align:left;display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+.viewer{position:fixed;inset:0;z-index:40;background:rgb(2 36 75/.92);display:flex;flex-direction:column}
+.viewer>header{display:flex;align-items:center;gap:8px;padding:10px 16px;background:#fff}.viewer>header b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.viewer>div{flex:1;overflow:auto;padding:16px;user-select:none}
+.viewer img{display:block;max-width:100%;margin:auto}
+.pages{max-width:900px;margin:auto}.pages .page{background:#fff;margin-bottom:12px}.pages canvas{display:block;width:100%}
+.viewer-msg{color:#fff;text-align:center}
+.gallery .filelink{display:block;width:100%}

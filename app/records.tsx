@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Plus, Search, Download, Eye, Pencil, Trash2, FileText, Table2, ArrowLeft, X, Paperclip } from 'lucide-react';
 import { KINDS, COLUMN_TYPES, CATEGORIES } from '../lib/schema';
 import { useApp, Drawer, Empty, exporter, initials, ACCEPT } from './ui';
+import { FileLink, canPreview } from './viewer';
 
 const STRONG = ['Payé', 'Recette', 'Collaboration confirmée', 'Partenariat actif', 'Convention signée', 'Haute', 'Oui', 'Terminé', 'Publiée', 'Retenu'];
 const OFF = ['Clôturé', 'Suspendu', 'Basse', 'Non', 'Non retenu'];
@@ -27,9 +28,13 @@ export function useFormat() {
 function Attachment({ r, k }: { r: any; k: string }) {
   const { t, can } = useApp(), file = r.data.files?.[k];
   if (!file) return <span className="muted">{t('Non renseigné')}</span>;
-  if (!can(r.m, 'download')) return <span><Paperclip /> {file.name}</span>;
-  const url = `/api/file/${r.id}/${k}`, inline = /\.(pdf|png|jpe?g|gif|webp)$/i.test(file.name);
-  return <span className="attach"><a href={inline ? url : url + '?dl=1'} target={inline ? '_blank' : undefined}><Paperclip />{file.name}</a><a className="icon" href={url + '?dl=1'} aria-label={t('Télécharger')}><Download /></a></span>;
+  const url = `/api/file/${r.id}/${k}`, download = can(r.m, 'download');
+  // Consulter donne l'aperçu ; Télécharger est un droit séparé.
+  return <span className="attach">
+    {canPreview(file.name) ? <FileLink url={url} name={file.name} download={download}><Paperclip />{file.name}</FileLink>
+      : download ? <a href={url + '?dl=1'}><Paperclip />{file.name}</a> : <span title={t('Aperçu non disponible pour ce format')}><Paperclip /> {file.name}</span>}
+    {download && <a className="icon" href={url + '?dl=1'} aria-label={t('Télécharger')}><Download /></a>}
+  </span>;
 }
 
 function Value({ f, r }: { f: any; r: any }) {
