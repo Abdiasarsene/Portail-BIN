@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { Download, X } from 'lucide-react';
 import { useApp } from './ui';
 
-export const canPreview = (name: string) => /\.(pdf|png|jpe?g|gif|webp)$/i.test(name);
+export const canPreview = (name: string) => /\.(pdf|png|jpe?g|gif|webp|mp4|webm)$/i.test(name);
 
 // Les pages sont dessinées dans le portail : pas de lecteur du navigateur, donc pas de bouton de téléchargement.
 function Pdf({ url }: { url: string }) {
@@ -52,7 +52,7 @@ export function FileLink({ url, name, download, children }: { url: string; name:
       <header><b>{name}</b><span className="spacer" />
         {download && <a className="icon" href={url + '?dl=1'} aria-label={t('Télécharger')}><Download /></a>}
         <button type="button" className="icon" onClick={() => setOpen(false)} aria-label={t('Fermer')}><X /></button></header>
-      <div>{/\.pdf$/i.test(name) ? <Pdf url={url} /> : <img src={url} alt={name} draggable={false} />}</div>
+      <div>{/\.pdf$/i.test(name) ? <Pdf url={url} /> : /\.(mp4|webm)$/i.test(name) ? <video src={url} controls controlsList={download ? undefined : 'nodownload'} /> : <img src={url} alt={name} draggable={false} />}</div>
     </div>, document.body)}
   </>;
 }

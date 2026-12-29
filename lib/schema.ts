@@ -10,6 +10,7 @@ export const MODULES: Record<string, L> = {
   partners: ['Développement & Partenariats', 'Development & Partnerships'],
   marketing: ['Marketing & Communication', 'Marketing & Communications'],
   portfolio: ['Projets', 'Projects'],
+  library: ['Bibliothèque', 'Library'],
 };
 export const ACTIONS: Record<string, L> = { view: ['Consulter', 'View'], add: ['Ajouter', 'Add'], edit: ['Modifier', 'Edit'], delete: ['Supprimer', 'Delete'], download: ['Télécharger', 'Download'] };
 export const PUBLIC_MODULES = ['portfolio']; // consultables par tous les comptes
@@ -53,6 +54,8 @@ export const KINDS: Record<string, Kind> = {
   post: { m: 'marketing', l: ['Calendrier des publications', 'Content calendar'], cols: ['date', 'name', 'channel', 'status'],
     f: [f('name', NAME), f('channel', ['Canal', 'Channel']), f('date', ['Date de publication', 'Publication date'], 'date'), f('status', ['Statut', 'Status'], 'select', [['Idée', 'Idea'], ['En préparation', 'In preparation'], ['Programmée', 'Scheduled'], ['Publiée', 'Published']]), f('description', ['Texte', 'Copy'], 'area'), FILE(['Visuel', 'Visual'])] },
 
+  asset: { m: 'library', l: ['Fichiers', 'Files'], cols: ['name', 'folder'], f: [f('name', ['Nom', 'Name']), f('folder', ['Dossier', 'Folder']), f('allowed', ['Restreindre à', 'Restrict to'], 'users'), FILE()] },
+
   project: { m: 'portfolio', l: ['Projets', 'Projects'], cols: ['company', 'name', 'status'],
     f: [f('company', ['Entreprise concernée', 'Target company']), f('name', ['Nom du projet', 'Project name']), f('status', ['Avancement', 'Progress'], 'select', [['En préparation', 'In preparation'], ['À proposer', 'To be proposed'], ['Proposé', 'Proposed'], ['Retenu', 'Selected'], ['Non retenu', 'Not selected']])] },
 };
@@ -60,7 +63,7 @@ export const COLUMN_TYPES: Record<string, L> = { text: ['Texte', 'Text'], number
 
 const all = ['view', 'add', 'edit', 'delete', 'download'];
 export const ROLES: Record<string, Record<string, string[]>> = {
-  'Directeur Général': { dg: all, legal: all, finance: all, partners: all, marketing: all, portfolio: all },
+  'Directeur Général': { dg: all, legal: all, finance: all, partners: all, marketing: all, portfolio: all, library: all },
   'Responsable des Affaires Juridiques et Contractuelles': { legal: all },
   'Responsable des Affaires Financières': { finance: all },
   'Collaborateur Finance': { finance: ['view'] },

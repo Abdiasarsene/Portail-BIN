@@ -1,13 +1,14 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { LayoutDashboard, Gavel, Scale, Wallet, Handshake, Megaphone, Briefcase, UserRound, Settings, Bell, LogOut, Menu, Lock } from 'lucide-react';
+import { LayoutDashboard, Gavel, Scale, Wallet, Handshake, Megaphone, Briefcase, UserRound, Settings, Bell, LogOut, Menu, Lock, Library as Books } from 'lucide-react';
 import { KINDS, MODULES } from '../lib/schema';
 import { EN } from '../lib/i18n';
 import { Ctx, Orbit, Empty, initials } from './ui';
 import { Section, Sheets } from './records';
+import { Library } from './library';
 import { Home, PoleDashboard, Portfolio, Account, Admin } from './views';
 
-const ICONS: any = { home: LayoutDashboard, dg: Gavel, legal: Scale, finance: Wallet, partners: Handshake, marketing: Megaphone, portfolio: Briefcase, account: UserRound, admin: Settings };
+const ICONS: any = { home: LayoutDashboard, dg: Gavel, legal: Scale, finance: Wallet, partners: Handshake, marketing: Megaphone, portfolio: Briefcase, library: Books, account: UserRound, admin: Settings };
 
 export default function Page() {
   const [d, setD] = useState<any>(null), [auth, setAuth] = useState<any>(null), [lang, setLang] = useState<'fr' | 'en'>('fr');
@@ -67,13 +68,14 @@ export default function Page() {
   const locked = (k: string) => k === 'admin' ? !me.president : MODULES[k] ? !can(k, 'view') : false;
   // Onglets d'un pôle : générés depuis le registre.
   const kinds = Object.keys(KINDS).filter(k => KINDS[k].m === page);
-  const tabs = locked(page) ? [] : page === 'admin' ? [t('Comptes'), t('Journal d’activité')] : page === 'portfolio' ? [t('Tableau de bord'), t('Projets'), t('Tableaux')] : MODULES[page] ? [t('Tableau de bord'), ...kinds.map(k => tl(KINDS[k].l)), t('Tableaux')] : [];
+  const tabs = locked(page) ? [] : page === 'admin' ? [t('Comptes'), t('Journal d’activité')] : page === 'library' ? [] : page === 'portfolio' ? [t('Tableau de bord'), t('Projets'), t('Tableaux')] : MODULES[page] ? [t('Tableau de bord'), ...kinds.map(k => tl(KINDS[k].l)), t('Tableaux')] : [];
   const unread = notifications.filter((n: any) => n.unread).length;
   const app = { ...d, records, t, tl, can, send, load, go, error, setMsg, clear: () => setMsg(''), locale: lang === 'en' ? 'en-GB' : 'fr-FR' };
 
   let content;
   if (locked(page)) content = <section className="card locked"><Empty icon={Lock} title={t(page === 'admin' ? 'Partie réservée au Président-Fondateur' : 'Accès réservé')} hint={page === 'admin' ? undefined : t('Le Président-Fondateur attribue les accès.')} /></section>;
   else if (page === 'home') content = <Home />;
+  else if (page === 'library') content = <Library />;
   else if (page === 'account') content = <Account />;
   else if (page === 'admin') content = <Admin tab={sub} />;
   else if (sub === 0) content = <PoleDashboard m={page} />;

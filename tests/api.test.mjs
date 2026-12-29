@@ -103,6 +103,16 @@ test('portail', async t => {
     assert.equal((await member(media + '?dl=1')).status, 200);
   });
 
+  await t.test('bibliothèque : fichier obligatoire et accès accordé par le président', async () => {
+    assert.equal((await president.save('asset', { name: 'Sans fichier' })).status, 400);
+    const { id } = await (await president.save('asset', { name: 'Charte', folder: 'Images' }, { file: 'charte.pdf' })).json();
+    assert.equal((await member(`file/${id}/file`)).status, 404);
+    const uid = (await president.data()).users.find(u => u.email === 'm@test.local').id;
+    await president('users', { id: uid, name: 'Membre', email: 'm@test.local', role: 'Membre', active: true, perms: { library: ['view'] } });
+    assert.equal((await member(`file/${id}/file`)).status, 200);
+    assert.equal((await member(`file/${id}/file?dl=1`)).status, 403);
+  });
+
   await t.test('notification pour les personnes autorisées', async () => {
     const id = (await president.data()).users.find(u => u.email === 'm@test.local').id;
     await president('users', { id, name: 'Membre', email: 'm@test.local', role: 'Membre', active: true, perms: { finance: ['view'] } });

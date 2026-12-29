@@ -243,7 +243,7 @@ async function handle(req: Request, path: string[]) {
         uploads.push([k, file, buf]);
       }
       const has = (k: string) => old?.data.files?.[k] || uploads.some(x => x[0] === k);
-      if (kind === 'doc' && !has('file')) fail('Joignez un fichier.');
+      if ((kind === 'doc' || kind === 'asset') && !has('file')) fail('Joignez un fichier.');
       if (kind === 'expense' && !has('file')) fail('Joignez la preuve justificative (facture).');
       if (uploads.length) data.files = { ...old?.data.files };
       for (const [k, file, buf] of uploads) { const stored = uuid(); fs.writeFileSync(`${FILES}/${stored}`, buf); data.files[k] = { stored, name: file.name }; }

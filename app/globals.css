@@ -137,3 +137,4 @@ nav button span{flex:1}nav button .lock{width:14px;height:14px;opacity:.6}
 .pages{max-width:900px;margin:auto}.pages .page{background:#fff;margin-bottom:12px}.pages canvas{display:block;width:100%}
 .viewer-msg{color:#fff;text-align:center}
 .gallery .filelink{display:block;width:100%}
+.toolbar select.filter{width:auto}.viewer video{display:block;max-width:100%;max-height:100%;margin:auto}
