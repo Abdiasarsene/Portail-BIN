@@ -140,6 +140,15 @@ test('portail', async t => {
     await member('read/' + toFinance.id, {});
     assert.ok((await president.data()).records.find(r => r.id === toFinance.id).data.readBy.includes(uid));
     assert.equal((await send(member, 'finance', ['presidency'])).status, 200);
+    // Cloisonnement : un échange entre deux pôles reste invisible aux autres.
+    const prive = await (await send(president, 'innovation', ['partners'])).json();
+    await rights({ marketing: ['view'] });
+    d = await member.data();
+    assert.ok(!d.records.some(r => r.id === prive.id) && !d.notifications.some(n => n.id === prive.id));
+    await rights({ partners: ['view'] });
+    d = await member.data();
+    assert.ok(d.records.some(r => r.id === prive.id));
+    assert.equal(d.notifications.find(n => n.id === prive.id).m, 'partners');
     await rights({ library: ['view'] });
     const secret = await (await president.save('asset', { name: 'Classé', section: 'finance' })).json();
     assert.ok(!(await member.data()).records.some(r => r.id === secret.id));

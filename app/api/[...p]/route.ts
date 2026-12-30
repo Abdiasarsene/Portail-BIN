@@ -144,7 +144,7 @@ async function handle(req: Request, path: string[]) {
     // Notifications : ajouts et mises à jour faits par d'autres, limités à ce que le compte peut voir.
     const notifications = mine.filter(r => r.updated && (r.data.by ?? r.uid) !== u.id).sort((x, y) => y.updated.localeCompare(x.updated)).slice(0, 20).map(r => {
       const parent = r.data.sheet || r.data.doc;
-      return { id: r.id, m: r.kind === 'message' ? 'messages' : moduleOf(r, all), kind: r.kind, name: parent ? all.find(x => x.id === parent)?.data.name : r.data.name, author: r.data.byName || r.author, at: r.updated, isNew: r.created === r.updated, unread: r.updated > (u.seen || '') };
+      return { id: r.id, m: r.kind === 'message' ? [...r.data.to, r.data.from].find((x: string) => can(u, x, 'view')) || r.data.from : moduleOf(r, all), kind: r.kind, name: parent ? all.find(x => x.id === parent)?.data.name : r.data.name, author: r.data.byName || r.author, at: r.updated, isNew: r.created === r.updated, unread: r.updated > (u.seen || '') };
     });
     const news = all.filter(r => r.kind === 'news').slice(0, 6).map(r => ({ id: r.id, name: r.data.name, description: r.data.description, date: r.created }));
     return Response.json({ me: u, records: mine, overview, news, notifications,

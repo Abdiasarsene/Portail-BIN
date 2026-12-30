@@ -6,16 +6,16 @@ import { useApp, Drawer, Empty } from './ui';
 import { Attachments, uploadFiles } from './files';
 
 // Messagerie interne entre pôles : rien ne sort du portail.
-export function Messages({ pole }: { pole?: string }) {
+export function Messages({ pole }: { pole: string }) {
   const app = useApp(), { t, tl, can, records, users, me, send, clear, locale } = app;
   const [open, setOpen] = useState<number | null>(null), [draft, setDraft] = useState<any>(null), [sending, setSending] = useState(false);
   const mine = MSG_POLES.filter(m => can(m, 'view'));
-  const list = records.filter((r: any) => r.kind === 'message' && (!pole || r.data.from === pole || r.data.to.includes(pole))).sort((a: any, b: any) => b.created.localeCompare(a.created));
+  const list = records.filter((r: any) => r.kind === 'message' && (r.data.from === pole || r.data.to.includes(pole))).sort((a: any, b: any) => b.created.localeCompare(a.created));
   const msg = list.find((r: any) => r.id === open);
   const names = (keys: string[]) => keys.map(k => tl(MODULES[k])).join(', ');
   const read = (r: any) => r.uid === me.id || (r.data.readBy || []).includes(me.id);
   const when = (d: string) => new Date(d).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' });
-  const compose = (x: any = {}) => { clear(); setOpen(null); setDraft({ from: pole && mine.includes(pole) ? pole : mine[0], to: [], name: '', ...x }); };
+  const compose = (x: any = {}) => { clear(); setOpen(null); setDraft({ from: mine.includes(pole) ? pole : mine[0], to: [], name: '', ...x }); };
 
   async function submit(e: any) {
     e.preventDefault(); const fd = new FormData(e.target), files = (fd.getAll('files') as File[]).filter(f => f.name);

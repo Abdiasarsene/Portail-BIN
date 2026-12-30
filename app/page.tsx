@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { LayoutDashboard, Gavel, Scale, Wallet, Handshake, Megaphone, Briefcase, UserRound, Settings, Bell, LogOut, Menu, Lock, Library as Books, Crown, Lightbulb, Cpu, Mail } from 'lucide-react';
+import { LayoutDashboard, Gavel, Scale, Wallet, Handshake, Megaphone, Briefcase, UserRound, Settings, Bell, LogOut, Menu, Lock, Library as Books, Crown, Lightbulb, Cpu } from 'lucide-react';
 import { KINDS, MODULES, LOCKED_MODULES, MSG_POLES } from '../lib/schema';
 import { Messages } from './messages';
 import { EN } from '../lib/i18n';
@@ -9,7 +9,7 @@ import { Section, Sheets } from './records';
 import { Library } from './library';
 import { Home, PoleDashboard, Portfolio, Account, Admin } from './views';
 
-const ICONS: any = { home: LayoutDashboard, dg: Gavel, legal: Scale, finance: Wallet, partners: Handshake, marketing: Megaphone, portfolio: Briefcase, library: Books, presidency: Crown, innovation: Lightbulb, aiproducts: Cpu, messages: Mail, account: UserRound, admin: Settings };
+const ICONS: any = { home: LayoutDashboard, dg: Gavel, legal: Scale, finance: Wallet, partners: Handshake, marketing: Megaphone, portfolio: Briefcase, library: Books, presidency: Crown, innovation: Lightbulb, aiproducts: Cpu, account: UserRound, admin: Settings };
 
 export default function Page() {
   const [d, setD] = useState<any>(null), [auth, setAuth] = useState<any>(null), [lang, setLang] = useState<'fr' | 'en'>('fr');
@@ -65,7 +65,7 @@ export default function Page() {
   const poleOf = (r: any): string => r.kind === 'sheet' ? r.data.pole : r.kind === 'message' ? r.data.from : r.kind === 'row' ? (byId.get(r.data.sheet) as any)?.data.pole : KINDS[r.kind]?.m;
   const records = d.records.map((r: any) => ({ ...r, m: poleOf(r) }));
   const go = (p: string) => { setPage(p); setSub(0); setMsg(''); setMenu(false); };
-  const titles: Record<string, string> = { home: t('Tableau de bord'), messages: t('Messages'), ...Object.fromEntries(Object.entries(MODULES).map(([k, l]) => [k, tl(l)])), account: t('Mon compte'), admin: t('Administration') };
+  const titles: Record<string, string> = { home: t('Tableau de bord'), ...Object.fromEntries(Object.entries(MODULES).map(([k, l]) => [k, tl(l)])), account: t('Mon compte'), admin: t('Administration') };
   const locked = (k: string) => k === 'admin' ? !me.president : MODULES[k] ? !can(k, 'view') : false;
   // Onglets d'un pôle : générés depuis le registre.
   const dash = { label: t('Tableau de bord'), view: () => <PoleDashboard m={page} /> }, sheets = { label: t('Tableaux'), view: () => <Sheets key={page} pole={page} /> };
@@ -75,14 +75,15 @@ export default function Page() {
     : page === 'portfolio' ? [dash, { label: t('Projets'), view: () => <Portfolio /> }, sheets]
     : page === 'presidency' ? [dash, ...mail, ...lists, sheets] : [dash, ...lists, ...mail, sheets];
   const tabs = page === 'admin' && !locked(page) ? [t('Comptes'), t('Journal d’activité')] : views.map(v => v.label);
-  const newMail = records.filter((r: any) => r.kind === 'message' && r.uid !== me.id && !r.data.readBy.includes(me.id)).length;
+  // Messages non lus reçus par un pôle : signalés sur ce pôle seulement.
+  const newMail = (m: string) => locked(m) ? 0 : records.filter((r: any) => r.kind === 'message' && r.data.to.includes(m) && r.uid !== me.id && !r.data.readBy.includes(me.id)).length;
+  const openMail = (m: string) => { go(m); setSub(m === 'presidency' ? 1 : Object.values(KINDS).filter(k => k.m === m).length + 1); };
   const unread = notifications.filter((n: any) => n.unread).length;
   const app = { ...d, records, t, tl, can, send, load, go, error, setMsg, busy, setBusy, clear: () => setMsg(''), locale: lang === 'en' ? 'en-GB' : 'fr-FR' };
 
   let content;
   if (locked(page)) { const only = page === 'admin' || LOCKED_MODULES.includes(page); content = <section className="card locked"><Empty icon={Lock} title={t(only ? 'Partie réservée au Président-Fondateur' : 'Accès réservé')} hint={only ? undefined : t('Le Président-Fondateur attribue les accès.')} /></section>; }
   else if (page === 'home') content = <Home />;
-  else if (page === 'messages') content = <Messages />;
   else if (page === 'library') content = <Library />;
   else if (page === 'account') content = <Account />;
   else if (page === 'admin') content = <Admin tab={sub} />;
@@ -91,7 +92,7 @@ export default function Page() {
   return <Ctx.Provider value={app}><div className="app">
     <nav className={menu ? 'open' : ''}>
       <div className="logo-tile"><img src="/logo.png" alt="BIN" /></div>
-      {Object.entries(titles).map(([k, v]) => { const I = ICONS[k]; return <button key={k} className={page === k ? 'on' : ''} aria-current={page === k ? 'page' : undefined} onClick={() => go(k)}><I /><span>{v}</span>{k === 'messages' && newMail > 0 && <em className="count">{newMail}</em>}{locked(k) && <Lock className="lock" />}</button>; })}
+      {Object.entries(titles).map(([k, v]) => { const I = ICONS[k]; return <button key={k} className={page === k ? 'on' : ''} aria-current={page === k ? 'page' : undefined} onClick={() => go(k)}><I /><span>{v}</span>{newMail(k) > 0 && <em className="count">{newMail(k)}</em>}{locked(k) && <Lock className="lock" />}</button>; })}
       <Orbit />
     </nav>
     {menu && <div className="scrim" onClick={() => setMenu(false)} />}
@@ -100,7 +101,7 @@ export default function Page() {
         <button className="icon burger" onClick={() => setMenu(true)} aria-label={t('Menu')}><Menu /></button>
         <b>{t('Portail d’Accès de BIN')}</b><span className="spacer" />{toggle}
         <details className="drop" onToggle={(e: any) => { if (!e.target.open && unread) send('seen'); }}><summary aria-label={t('Notifications')}><Bell />{unread > 0 && <em>{unread}</em>}</summary><div><h3>{t('Notifications')}</h3>
-          {notifications.length ? notifications.map((n: any) => <button key={n.id} className={'note' + (n.unread ? ' unread' : '')} onClick={e => { (e.currentTarget.closest('details') as any).open = false; go(n.m); }}><b>{n.name}</b><small>{n.author} {t(n.isNew ? 'a ajouté' : 'a mis à jour')} · {titles[n.m]} · {new Date(n.at).toLocaleString(app.locale)}</small></button>) : <p className="muted">{t('Aucune notification.')}</p>}</div></details>
+          {notifications.length ? notifications.map((n: any) => <button key={n.id} className={'note' + (n.unread ? ' unread' : '')} onClick={e => { (e.currentTarget.closest('details') as any).open = false; n.kind === 'message' ? openMail(n.m) : go(n.m); }}><b>{n.name}</b><small>{n.author} {t(n.isNew ? 'a ajouté' : 'a mis à jour')} · {titles[n.m]} · {new Date(n.at).toLocaleString(app.locale)}</small></button>) : <p className="muted">{t('Aucune notification.')}</p>}</div></details>
         <details className="drop"><summary><span className="avatar">{initials(me.name)}</span><span className="who"><b>{me.name}</b><small>{me.role}</small></span></summary><div><p>{me.email}</p><button className="btn wide" onClick={async () => { await send('logout'); setPage('home'); }}><LogOut />{t('Se déconnecter')}</button></div></details>
       </header>
       <main>
