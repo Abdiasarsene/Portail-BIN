@@ -83,7 +83,7 @@ test('portail', async t => {
     const expense = (await president.data()).records.find(r => r.kind === 'expense');
     assert.equal((await member(`file/${expense.id}/file`)).status, 404);
     assert.equal((await member('password', { old: PASS, password: 'autre-mot-de-passe' })).status, 404);
-    assert.equal((await member('message', { to: 'a@b.c' })).status, 404);
+    assert.equal((await member('message', { from: 'finance', to: ['dg'], name: 'x', text: 'x' })).status, 403);
   });
 
   await t.test('consulter permet l’aperçu, pas le téléchargement', async () => {
@@ -103,14 +103,46 @@ test('portail', async t => {
     assert.equal((await member(media + '?dl=1')).status, 200);
   });
 
-  await t.test('bibliothèque : fichier obligatoire et accès accordé par le président', async () => {
-    assert.equal((await president.save('asset', { name: 'Sans fichier' })).status, 400);
-    const { id } = await (await president.save('asset', { name: 'Charte', folder: 'Images' }, { file: 'charte.pdf' })).json();
-    assert.equal((await member(`file/${id}/file`)).status, 404);
+  await t.test('bibliothèque : accès accordé par le président', async () => {
+    
+    const { id } = await (await president.save('asset', { name: 'Charte', folder: 'Images' })).json();
+    await fetch(B + 'media/' + id, { method: 'POST', body: '%PDF-1.4 charte', headers: { cookie: president.cookie(), 'x-filename': 'charte.pdf' } });
+    const url = `media/${id}/${(await president.data()).records.find(r => r.id === id).data.media[0].id}`;
+    assert.equal((await member(url)).status, 404);
     const uid = (await president.data()).users.find(u => u.email === 'm@test.local').id;
     await president('users', { id: uid, name: 'Membre', email: 'm@test.local', role: 'Membre', active: true, perms: { library: ['view'] } });
-    assert.equal((await member(`file/${id}/file`)).status, 200);
-    assert.equal((await member(`file/${id}/file?dl=1`)).status, 403);
+    assert.equal((await member(url)).status, 200);
+    assert.equal((await member(url + '?dl=1')).status, 403);
+  });
+
+  await t.test('Présidence verrouillée, messages entre pôles, tous formats', async () => {
+    const uid = (await president.data()).users.find(u => u.email === 'm@test.local').id;
+    const rights = perms => president('users', { id: uid, name: 'Membre', email: 'm@test.local', role: 'Membre', active: true, perms });
+    await rights({ presidency: ['view', 'add'], finance: ['view'] });
+    const note = await (await president.save('pnote', { name: 'Confidentiel' })).json();
+    assert.equal((await member.save('pnote', { name: 'x' })).status, 403);
+    assert.ok(!(await member.data()).records.some(r => r.id === note.id));
+    const send = (who, from, to) => who('message', { from, to, name: 'Objet', text: 'Texte' });
+    assert.equal((await send(member, 'presidency', ['dg'])).status, 403);
+    assert.equal((await send(member, 'legal', ['dg'])).status, 403);
+    const upload = (who, id, name, body) => fetch(B + 'media/' + id, { method: 'POST', body, headers: { cookie: who.cookie(), 'x-filename': name } });
+    const toFinance = await (await send(president, 'presidency', ['finance'])).json(), toLegal = await (await send(president, 'presidency', ['legal'])).json();
+    assert.equal((await upload(president, toFinance.id, 'page.html', '<script>1</script>')).status, 200);
+    let d = await member.data();
+    assert.ok(d.records.some(r => r.id === toFinance.id) && !d.records.some(r => r.id === toLegal.id));
+    const url = `media/${toFinance.id}/${d.records.find(r => r.id === toFinance.id).data.media[0].id}`, file = await member(url);
+    assert.match(file.headers.get('content-disposition'), /^attachment/, 'un format actif n’est jamais affiché dans le portail');
+    const got = await member(url + '?dl=1');
+    assert.match(got.headers.get('content-disposition'), /^attachment/);
+    assert.equal(got.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal((await upload(member, toFinance.id, 'a.zip', 'x')).status, 403);
+    assert.equal((await member('message/' + toFinance.id, undefined, 'DELETE')).status, 403);
+    await member('read/' + toFinance.id, {});
+    assert.ok((await president.data()).records.find(r => r.id === toFinance.id).data.readBy.includes(uid));
+    assert.equal((await send(member, 'finance', ['presidency'])).status, 200);
+    await rights({ library: ['view'] });
+    const secret = await (await president.save('asset', { name: 'Classé', section: 'finance' })).json();
+    assert.ok(!(await member.data()).records.some(r => r.id === secret.id));
   });
 
   await t.test('notification pour les personnes autorisées', async () => {

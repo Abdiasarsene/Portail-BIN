@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { Readable } from 'node:stream';
 import { q, FILES } from '../../../lib/db';
-import { KINDS, MODULES, PUBLIC_MODULES, ROLES, COLUMN_TYPES, CATEGORIES } from '../../../lib/schema';
+import { KINDS, MODULES, PUBLIC_MODULES, LOCKED_MODULES, MSG_POLES, ROLES, COLUMN_TYPES, CATEGORIES } from '../../../lib/schema';
 export const runtime = 'nodejs';
 
 const now = () => new Date().toISOString();
@@ -11,7 +11,7 @@ const hash = (p: string, s = crypto.randomBytes(16).toString('hex')) => s + ':' 
 const check = (p: string, h: string) => crypto.timingSafeEqual(Buffer.from(hash(p, h.split(':')[0])), Buffer.from(h));
 const fail = (m: string, s = 400): never => { throw Object.assign(new Error(m), { s }); };
 const log = (u: string, a: string, d = '') => q('INSERT INTO audit(at,user,action,detail) VALUES(?,?,?,?)', now(), u, a, d);
-const can = (u: any, m: string, a: string) => !!u.president || (a === 'view' && PUBLIC_MODULES.includes(m)) || !!u.perms[m]?.includes(a);
+const can = (u: any, m: string, a: string) => !!u.president || !LOCKED_MODULES.includes(m) && ((a === 'view' && PUBLIC_MODULES.includes(m)) || !!u.perms[m]?.includes(a));
 const password = (p: any) => (typeof p === 'string' && p.length >= 10) ? hash(p) : fail('Mot de passe : 10 caractères minimum.');
 const uuid = () => crypto.randomUUID();
 
@@ -30,6 +30,7 @@ async function records(kind?: string): Promise<any[]> {
 // Pôle d'un enregistrement. null = type retiré ou inconnu (ignoré, jamais effacé).
 function moduleOf(r: any, all: any[]): string | null {
   if (r.kind === 'sheet') return r.data.pole;
+  if (r.kind === 'message') return r.data.from;
   if (r.kind === 'row') return all.find(x => x.id === r.data.sheet && x.kind === 'sheet')?.data.pole ?? null;
   if (r.kind === 'comment') return all.some(x => x.id === r.data.doc) ? 'legal' : null;
   return KINDS[r.kind]?.m ?? null;
@@ -37,21 +38,25 @@ function moduleOf(r: any, all: any[]): string | null {
 // Toute lecture et écriture passe par ce filtre, côté serveur.
 function visible(u: any, r: any, all: any[]): boolean {
   const m = moduleOf(r, all);
+  // Un message est lu par son auteur, les membres des pôles concernés et le Président-Fondateur.
+  if (r.kind === 'message') return !!u.president || r.uid === u.id || [m!, ...r.data.to].some((x: string) => can(u, x, 'view'));
   if (!m || !can(u, m, 'view')) return false;
+  if (r.kind === 'asset' && r.data.section && !can(u, r.data.section, 'view')) return false;
   const parent = r.kind === 'row' ? r.data.sheet : r.kind === 'comment' ? r.data.doc : null;
   if (parent) { const p = all.find(x => x.id === parent); return !!p && visible(u, p, all); }
   const a: number[] = r.data.allowed || [];
   return !!u.president || !a.length || a.includes(u.id) || r.uid === u.id;
 }
 
-// Fichiers des projets : envoi en flux (vidéos).
+// Pièces jointes envoyées en flux (200 Mo). Projets : formats connus. Ailleurs : tous formats.
 const MAX = 200 * 1024 * 1024;
+const hasMedia = (kind: string) => kind === 'project' || kind === 'message' || !!KINDS[kind]?.media;
 async function addMedia(req: Request, u: any, pid: number) {
-  const find = async () => (await records('project')).find(r => r.id === pid) || fail('Projet introuvable.', 404);
-  await find();
-  if (!can(u, 'portfolio', 'add') && !can(u, 'portfolio', 'edit')) fail('Permission insuffisante.', 403);
-  const name = decodeURIComponent(req.headers.get('x-filename') || ''), ext = extOf(name);
-  if (!TYPES[ext] || !req.body) fail('Format non accepté.');
+  const find = async () => { const all = await records(); return all.find(r => r.id === pid && hasMedia(r.kind) && visible(u, r, all)) || fail('Introuvable.', 404); };
+  const target = await find(), m = target.kind === 'message' ? '' : KINDS[target.kind].m;
+  if (m ? !can(u, m, 'add') && !can(u, m, 'edit') : target.uid !== u.id) fail('Permission insuffisante.', 403);
+  const name = decodeURIComponent(req.headers.get('x-filename') || ''), ext = extOf(name), strict = target.kind === 'project';
+  if (!name || (strict && !TYPES[ext]) || !req.body) fail('Format non accepté.');
   const id = uuid(), file = `${FILES}/${id}`, out = fs.openSync(file, 'w');
   let size = 0, head = Buffer.alloc(0);
   try {
@@ -60,7 +65,8 @@ async function addMedia(req: Request, u: any, pid: number) {
       if (head.length < 12) head = Buffer.concat([head, chunk]).subarray(0, 12);
       fs.writeSync(out, chunk);
     }
-    if (!size || !valid(ext, head)) fail('Le contenu du fichier ne correspond pas à son format.');
+    if (!size) fail('Fichier vide.');
+    if (strict && !valid(ext, head)) fail('Le contenu du fichier ne correspond pas à son format.');
   } catch (e) { fs.closeSync(out); fs.unlinkSync(file); throw e; }
   fs.closeSync(out);
   const p: any = await find();
@@ -76,7 +82,7 @@ function serve(req: Request, stored: string, name: string, dl: boolean, mayDownl
   // Sans le droit « Télécharger » : aperçu dans le portail seulement, jamais de fichier joint ni d'ouverture directe.
   if (!mayDownload && (dl || !/^(image|video)\/|pdf$/.test(type) || /^(document|iframe|embed|object)$/.test(req.headers.get('sec-fetch-dest') || ''))) fail('Permission insuffisante.', 403);
   const inline = !dl && /^(image|video)\/|pdf$/.test(type);
-  const h: Record<string, string> = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, no-store', 'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name)}` };
+  const h: Record<string, string> = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name)}` };
   const range = req.headers.get('range')?.match(/bytes=(\d*)-(\d*)/);
   let start = 0, end = size - 1;
   if (range && (range[1] || range[2])) {
@@ -138,7 +144,7 @@ async function handle(req: Request, path: string[]) {
     // Notifications : ajouts et mises à jour faits par d'autres, limités à ce que le compte peut voir.
     const notifications = mine.filter(r => r.updated && (r.data.by ?? r.uid) !== u.id).sort((x, y) => y.updated.localeCompare(x.updated)).slice(0, 20).map(r => {
       const parent = r.data.sheet || r.data.doc;
-      return { id: r.id, m: moduleOf(r, all), kind: r.kind, name: parent ? all.find(x => x.id === parent)?.data.name : r.data.name, author: r.data.byName || r.author, at: r.updated, isNew: r.created === r.updated, unread: r.updated > (u.seen || '') };
+      return { id: r.id, m: r.kind === 'message' ? 'messages' : moduleOf(r, all), kind: r.kind, name: parent ? all.find(x => x.id === parent)?.data.name : r.data.name, author: r.data.byName || r.author, at: r.updated, isNew: r.created === r.updated, unread: r.updated > (u.seen || '') };
     });
     const news = all.filter(r => r.kind === 'news').slice(0, 6).map(r => ({ id: r.id, name: r.data.name, description: r.data.description, date: r.created }));
     return Response.json({ me: u, records: mine, overview, news, notifications,
@@ -151,7 +157,7 @@ async function handle(req: Request, path: string[]) {
     const x = await json(), email = String(x.email || '').toLowerCase();
     if (!x.name || !email) fail('Nom et e-mail requis.');
     const perms: Record<string, string[]> = {};
-    for (const m in MODULES) perms[m] = ((x.perms || ROLES[x.role] || {})[m] || []);
+    for (const m in MODULES) perms[m] = LOCKED_MODULES.includes(m) ? [] : ((x.perms || ROLES[x.role] || {})[m] || []);
     if (x.id) {
       const t = (await q('SELECT * FROM users WHERE id=?', x.id))[0] || fail('Compte introuvable.', 404);
       const active = t.president ? 1 : x.active ? 1 : 0;
@@ -166,17 +172,40 @@ async function handle(req: Request, path: string[]) {
   const all = await records();
   const target = () => all.find(r => r.id === Number(b) && visible(u, r, all)) || fail('Introuvable.', 404);
   const dl = new URL(req.url).searchParams.has('dl');
+  if (a === 'message' && method === 'POST') {
+    const x = await json(), from = String(x.from), to: string[] = [...new Set<string>(Array.isArray(x.to) ? x.to : [])].filter(m => MSG_POLES.includes(m));
+    if (!MSG_POLES.includes(from) || !can(u, from, 'view')) fail('Permission insuffisante.', 403);
+    if (!to.length || !String(x.name || '').trim() || !String(x.text || '').trim()) fail('Indiquez un destinataire, un objet et un message.');
+    const t = now();
+    await q('INSERT INTO records(kind,data,author,uid,created,updated) VALUES(?,?,?,?,?,?)', 'message', JSON.stringify({ name: String(x.name).trim(), text: String(x.text), from, to, readBy: [], media: [] }), u.name, u.id, t, t);
+    const id = (await q('SELECT MAX(id) id FROM records'))[0].id;
+    await log(u.email, 'Message envoyé', String(x.name));
+    return Response.json({ ok: 1, id });
+  }
+  if (a === 'message' && method === 'DELETE') {
+    const r = target();
+    if (r.kind !== 'message' || (r.uid !== u.id && !u.president)) fail('Permission insuffisante.', 403);
+    await q('UPDATE records SET deleted=1 WHERE id=?', r.id);
+    await log(u.email, 'Message supprimé', r.data.name); return Response.json({ ok: 1 });
+  }
+  if (a === 'read' && method === 'POST') {
+    const r = target();
+    if (r.kind === 'message' && r.uid !== u.id && !r.data.readBy.includes(u.id)) await q('UPDATE records SET data=? WHERE id=?', JSON.stringify({ ...r.data, readBy: [...r.data.readBy, u.id] }), r.id);
+    return Response.json({ ok: 1 });
+  }
   if (a === 'media') {
     const p = target(), m = p.data.media?.find((x: any) => x.id === c) || fail('Fichier introuvable.', 404);
     if (method === 'DELETE') {
-      if (!can(u, 'portfolio', 'delete')) fail('Permission insuffisante.', 403);
+      if (p.kind === 'message' ? p.uid !== u.id && !u.president : !can(u, moduleOf(p, all)!, 'delete')) fail('Permission insuffisante.', 403);
       p.data.media = p.data.media.filter((x: any) => x.id !== m.id);
       await q('UPDATE records SET data=?,updated=? WHERE id=?', JSON.stringify(p.data), now(), p.id);
       fs.rmSync(`${FILES}/${m.id}`, { force: true });
       await log(u.email, 'Fichier supprimé', `${p.data.name} : ${m.name}`); return Response.json({ ok: 1 });
     }
-    if (dl && can(u, 'portfolio', 'download')) await log(u.email, 'Téléchargement', `${p.data.name} : ${m.name}`);
-    return serve(req, m.id, m.name, dl, can(u, 'portfolio', 'download'));
+    // Les pièces jointes d'un message sont téléchargeables par ses destinataires.
+    const allowed = p.kind === 'message' || can(u, moduleOf(p, all)!, 'download');
+    if (dl && allowed) await log(u.email, 'Téléchargement', `${p.data.name} : ${m.name}`);
+    return serve(req, m.id, m.name, dl, allowed);
   }
   if (a === 'file' && method === 'GET') {
     const r = target(), file = r.data.files?.[c] || fail('Fichier introuvable.', 404);
@@ -227,6 +256,8 @@ async function handle(req: Request, path: string[]) {
         for (const field of KINDS[kind].f) if (field.t === 'money' && !Number.isFinite(Number(data[field.k] || 0))) fail('Montant invalide.');
         if (kind === 'expense' && !(Number(data.amount) > 0)) fail('Indiquez le prix.');
         if (kind === 'op' && data.type === 'Ajustement' && !data.note?.trim()) fail('Un ajustement exige une justification.');
+        if (KINDS[kind].media) data.media = old?.data.media || [];
+        if (kind === 'asset' && data.section && (!MODULES[data.section] || !can(u, data.section, 'view'))) fail('Permission insuffisante.', 403);
         if (kind === 'project') {
           data.media = old?.data.media || [];
           if (!String(data.company || '').trim()) fail('Indiquez l’entreprise concernée.');
@@ -243,7 +274,7 @@ async function handle(req: Request, path: string[]) {
         uploads.push([k, file, buf]);
       }
       const has = (k: string) => old?.data.files?.[k] || uploads.some(x => x[0] === k);
-      if ((kind === 'doc' || kind === 'asset') && !has('file')) fail('Joignez un fichier.');
+      if (kind === 'doc' && !has('file')) fail('Joignez un fichier.');
       if (kind === 'expense' && !has('file')) fail('Joignez la preuve justificative (facture).');
       if (uploads.length) data.files = { ...old?.data.files };
       for (const [k, file, buf] of uploads) { const stored = uuid(); fs.writeFileSync(`${FILES}/${stored}`, buf); data.files[k] = { stored, name: file.name }; }

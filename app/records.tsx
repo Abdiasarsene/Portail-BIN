@@ -4,6 +4,7 @@ import { Plus, Search, Download, Eye, Pencil, Trash2, FileText, Table2, ArrowLef
 import { KINDS, COLUMN_TYPES, CATEGORIES } from '../lib/schema';
 import { useApp, Drawer, Empty, exporter, initials, ACCEPT } from './ui';
 import { FileLink, canPreview } from './viewer';
+import { Attachments, uploadFiles } from './files';
 
 const STRONG = ['Payé', 'Recette', 'Collaboration confirmée', 'Partenariat actif', 'Convention signée', 'Haute', 'Oui', 'Terminé', 'Publiée', 'Retenu'];
 const OFF = ['Clôturé', 'Suspendu', 'Basse', 'Non', 'Non retenu'];
@@ -76,7 +77,7 @@ function RowActions({ onView, onEdit, onDelete }: any) {
 }
 
 export function Section({ kind }: { kind: string }) {
-  const { t, tl, can, records, send, me, clear, locale } = useApp(), { text } = useFormat();
+  const app = useApp(), { t, tl, can, records, send, me, clear, locale } = app, { text } = useFormat();
   const [search, setSearch] = useState(''), [edit, setEdit] = useState<any>(null), [view, setView] = useState<number | null>(null);
   const k = KINDS[kind], rows = records.filter((r: any) => r.kind === kind);
   const found = rows.filter((r: any) => k.f.map((f: any) => f.t === 'file' ? r.data.files?.[f.k]?.name || '' : text(f, r.data[f.k])).join(' ').toLowerCase().includes(search.toLowerCase()));
@@ -88,27 +89,33 @@ export function Section({ kind }: { kind: string }) {
     e.preventDefault(); const fd = new FormData(e.target), data: any = {}, out = new FormData();
     for (const f of k.f) if (f.t === 'file') { const x = fd.get('file_' + f.k) as File; if (x?.size) out.set('file_' + f.k, x); } else data[f.k] = f.t === 'users' ? fd.getAll(f.k).map(Number) : fd.get(f.k);
     out.set('kind', kind); out.set('data', JSON.stringify(data));
-    if (await send('record' + (edit.id ? '/' + edit.id : ''), out)) setEdit(null);
+    const files = (fd.getAll('media') as File[]).filter(x => x.name);
+    const j: any = await send('record' + (edit.id ? '/' + edit.id : ''), out);
+    if (!j) return;
+    setEdit(null);
+    if (files.length) await uploadFiles(app, j.id, files);
   }
   const exportRows = (type: any) => exporter(type, k.f.filter(f => f.t !== 'users').map(f => tl(f.l)), found.map((r: any) => k.f.filter(f => f.t !== 'users').map(f => f.t === 'file' ? r.data.files?.[f.k]?.name || '' : f.t === 'money' ? Number(r.data[f.k] || 0) : text(f, r.data[f.k]))), tl(k.l));
   return <>
     <Toolbar search={search} setSearch={setSearch} onAdd={can(k.m, 'add') && (() => open({ data: {} }))} onExport={can(k.m, 'download') && exportRows} />
     <section className="card flush">{!found.length ? <Empty icon={FileText} title={search ? t('Aucun résultat') : t('Aucun élément enregistré')} /> : <div className="scroll"><table>
       <thead><tr>{cols.map(f => <th key={f.k}>{tl(f.l)}</th>)}<th /></tr></thead>
-      <tbody>{found.map((r: any) => <tr key={r.id}>{cols.map(f => <td key={f.k} className={f.k === 'name' ? 'main' : f.t === 'money' ? 'num' : f.t === 'area' ? 'detail' : ''}><Value f={f} r={r} /></td>)}
+      <tbody>{found.map((r: any) => <tr key={r.id}>{cols.map(f => <td key={f.k} className={f.k === 'name' ? 'main' : f.t === 'money' ? 'num' : f.t === 'area' ? 'detail' : ''}><Value f={f} r={r} />{f.k === 'name' && r.data.media?.length > 0 && <small> <Paperclip size={14} />{r.data.media.length}</small>}</td>)}
         <RowActions onView={() => { clear(); setView(r.id); }} onEdit={can(k.m, 'edit') && (() => open(r))} onDelete={can(k.m, 'delete') && (() => confirm(t('Supprimer cet élément ?')) && send('record/' + r.id, undefined, 'DELETE'))} /></tr>)}</tbody></table></div>}</section>
 
     {r && <Drawer title={text(k.f.find(f => f.k === 'name'), r.data.name)} close={() => setView(null)}>
       <dl>{k.f.filter(f => f.k !== 'name').map(f => <div key={f.k}><dt>{tl(f.l)}</dt><dd><Value f={f} r={r} /></dd></div>)}</dl>
+      {k.media && <><h3>{t('Pièces jointes')}</h3><Attachments r={r} download={can(k.m, 'download')} add={can(k.m, 'add') || can(k.m, 'edit')} remove={can(k.m, 'delete')} /></>}
       {r.created && <p className="muted small">{t('Ajouté par')} {r.author || t('le système')} {t('le')} {new Date(r.created).toLocaleString(locale)}.</p>}
       {kind === 'doc' && <><h3>{t('Commentaires')} ({comments.length})</h3>
         {comments.map((c: any) => <div className="comment" key={c.id}><span className="avatar">{initials(c.author)}</span><div><b>{c.author}</b> <small>{new Date(c.created).toLocaleString(locale)}</small><p>{c.data.text}</p></div>
-          {(c.uid === me.id || me.president) && <button className="icon" aria-label={t('Supprimer')} onClick={() => confirm(t('Supprimer cet élément ?')) && send('comment/' + c.id, undefined, 'DELETE')}><Trash2 /></button>}</div>)}
+          {(c.uid === me.id || !!me.president) && <button className="icon" aria-label={t('Supprimer')} onClick={() => confirm(t('Supprimer cet élément ?')) && send('comment/' + c.id, undefined, 'DELETE')}><Trash2 /></button>}</div>)}
         <form onSubmit={async e => { e.preventDefault(); const el: any = e.target; if (await send('comment/' + r.id, { text: el.text.value })) el.reset(); }}><label><textarea name="text" required placeholder={t('Écrire un commentaire')} /></label><button className="btn">{t('Commenter')}</button></form></>}
     </Drawer>}
 
     {edit && <Drawer title={edit.id ? t('Modifier') : t('Ajouter')} close={() => setEdit(null)}><form key={edit.id || 'new'} onSubmit={save}>
       {k.f.map(f => <label key={f.k}>{tl(f.l)}<Input f={f} v={f.t === 'file' ? edit.data.files?.[f.k] : edit.data[f.k]} /></label>)}
+      {k.media && <label>{t('Pièces jointes')}<input type="file" name="media" multiple /><small>{t('Tous formats, 200 Mo maximum par fichier.')}</small></label>}
       <div className="row"><button className="btn">{t('Enregistrer')}</button><button type="button" className="btn ghost" onClick={() => setEdit(null)}>{t('Annuler')}</button></div></form></Drawer>}
   </>;
 }

@@ -4,16 +4,21 @@
 export type L = [string, string];
 
 export const MODULES: Record<string, L> = {
+  presidency: ['Présidence', 'Presidency'],
   dg: ['Direction Générale', 'General Management'],
   legal: ['Cellule Juridique', 'Legal'],
   finance: ['Finance', 'Finance'],
   partners: ['Développement & Partenariats', 'Development & Partnerships'],
   marketing: ['Marketing & Communication', 'Marketing & Communications'],
   portfolio: ['Projets', 'Projects'],
+  innovation: ['Innovation', 'Innovation'],
+  aiproducts: ['Nos Produits IA', 'Our AI Products'],
   library: ['Bibliothèque', 'Library'],
 };
 export const ACTIONS: Record<string, L> = { view: ['Consulter', 'View'], add: ['Ajouter', 'Add'], edit: ['Modifier', 'Edit'], delete: ['Supprimer', 'Delete'], download: ['Télécharger', 'Download'] };
 export const PUBLIC_MODULES = ['portfolio']; // consultables par tous les comptes
+export const LOCKED_MODULES = ['presidency']; // Président-Fondateur uniquement, aucun droit attribuable
+export const MSG_POLES = ['presidency', 'dg', 'legal', 'finance', 'partners', 'marketing', 'innovation', 'aiproducts'];
 
 const f = (k: string, l: L, t = 'text', o?: any) => ({ k, l, t, o });
 const NAME: L = ['Intitulé', 'Title'], DESC: L = ['Description', 'Description'], DUE: L = ['Échéance', 'Due date'], DATE: L = ['Date', 'Date'];
@@ -23,8 +28,22 @@ const PRIORITY = f('priority', ['Priorité', 'Priority'], 'select', [['Basse', '
 const STATUTS: L[] = [['À explorer', 'To explore'], ['Premier contact établi', 'First contact made'], ['En discussion', 'In discussion'], ['Proposition transmise', 'Proposal sent'], ['En négociation', 'In negotiation'], ['En attente de réponse', 'Awaiting reply'], ['Collaboration confirmée', 'Partnership confirmed'], ['Suspendu', 'On hold'], ['Clôturé', 'Closed']];
 const PROGRESS: L[] = [['À faire', 'To do'], ['En cours', 'In progress'], ['Terminé', 'Done']];
 
-type Kind = { m: string; l: L; f: ReturnType<typeof f>[]; cols: string[] };
+// media : plusieurs pièces jointes de tous formats, envoyées en flux.
+type Kind = { m: string; l: L; f: ReturnType<typeof f>[]; cols: string[]; media?: boolean };
 export const KINDS: Record<string, Kind> = {
+  pnote: { m: 'presidency', l: ['Documents confidentiels', 'Confidential documents'], cols: ['name', 'date'], media: true,
+    f: [f('name', NAME), f('date', DATE, 'date'), f('description', ['Note', 'Note'], 'area')] },
+  agenda: { m: 'presidency', l: ['Agenda et rendez-vous', 'Agenda'], cols: ['date', 'name', 'contact', 'status'], media: true,
+    f: [f('name', ['Objet', 'Subject']), f('date', DATE, 'date'), f('contact', ['Interlocuteur', 'Contact']), f('status', ['Avancement', 'Progress'], 'select', PROGRESS), f('description', ['Note', 'Note'], 'area')] },
+
+  idea: { m: 'innovation', l: ['Idées et produits', 'Ideas & products'], cols: ['name', 'type', 'owner', 'status'], media: true,
+    f: [f('name', NAME), f('type', ['Nature', 'Nature'], 'select', [['Produit', 'Product'], ['Service', 'Service']]), f('problem', ['Problème à résoudre', 'Problem to solve'], 'area'), f('market', ['Clients visés', 'Target customers']), f('description', ['Solution proposée', 'Proposed solution'], 'area'), f('revenue', ['Comment BIN le vendra', 'How BIN will sell it'], 'area'), f('owner', ['Responsable', 'Owner'], 'user'), f('status', ['Étape', 'Stage'], 'select', [['Idée', 'Idea'], ['Étude', 'Study'], ['Prototype', 'Prototype'], ['En développement', 'In development'], ['Prêt à vendre', 'Ready to sell'], ['Abandonné', 'Dropped']])] },
+  strategy: { m: 'innovation', l: ['Stratégies de croissance', 'Growth strategies'], cols: ['name', 'owner', 'due', 'status'], media: true,
+    f: [f('name', NAME), f('goal', ['Objectif visé', 'Goal'], 'area'), f('description', ['Actions prévues', 'Planned actions'], 'area'), f('owner', ['Responsable', 'Owner'], 'user'), f('due', DUE, 'date'), f('status', ['Avancement', 'Progress'], 'select', PROGRESS)] },
+
+  aiproduct: { m: 'aiproducts', l: ['Produits', 'Products'], cols: ['name', 'version', 'status'], media: true,
+    f: [f('name', ['Nom du produit', 'Product name']), f('version', ['Version', 'Version']), f('status', ['Étape', 'Stage'], 'select', [['En développement', 'In development'], ['Prêt à vendre', 'Ready to sell'], ['Commercialisé', 'On sale']]), f('description', DESC, 'area')] },
+
   news: { m: 'dg', l: ['Informations à tous', 'Announcements'], cols: ['name', 'description'], f: [f('name', ['Titre', 'Title']), f('description', ['Message visible par tous au tableau de bord', 'Message shown to everyone on the dashboard'], 'area')] },
   decision: { m: 'dg', l: ['Décisions et orientations', 'Decisions & directions'], cols: ['name', 'date', 'status'],
     f: [f('name', NAME), f('date', DATE, 'date'), f('description', DESC, 'area'), f('status', ['Suivi', 'Follow-up'], 'select', PROGRESS), FILE()] },
@@ -54,7 +73,7 @@ export const KINDS: Record<string, Kind> = {
   post: { m: 'marketing', l: ['Calendrier des publications', 'Content calendar'], cols: ['date', 'name', 'channel', 'status'],
     f: [f('name', NAME), f('channel', ['Canal', 'Channel']), f('date', ['Date de publication', 'Publication date'], 'date'), f('status', ['Statut', 'Status'], 'select', [['Idée', 'Idea'], ['En préparation', 'In preparation'], ['Programmée', 'Scheduled'], ['Publiée', 'Published']]), f('description', ['Texte', 'Copy'], 'area'), FILE(['Visuel', 'Visual'])] },
 
-  asset: { m: 'library', l: ['Fichiers', 'Files'], cols: ['name', 'folder'], f: [f('name', ['Nom', 'Name']), f('folder', ['Dossier', 'Folder']), f('allowed', ['Restreindre à', 'Restrict to'], 'users'), FILE()] },
+  asset: { m: 'library', l: ['Fichiers', 'Files'], cols: ['name', 'folder'], f: [f('name', ['Nom', 'Name']), f('folder', ['Dossier', 'Folder']), f('section', ['Pôle', 'Department']), f('allowed', ['Restreindre à', 'Restrict to'], 'users')], media: true },
 
   project: { m: 'portfolio', l: ['Projets', 'Projects'], cols: ['company', 'name', 'status'],
     f: [f('company', ['Entreprise concernée', 'Target company']), f('name', ['Nom du projet', 'Project name']), f('status', ['Avancement', 'Progress'], 'select', [['En préparation', 'In preparation'], ['À proposer', 'To be proposed'], ['Proposé', 'Proposed'], ['Retenu', 'Selected'], ['Non retenu', 'Not selected']])] },
@@ -63,7 +82,8 @@ export const COLUMN_TYPES: Record<string, L> = { text: ['Texte', 'Text'], number
 
 const all = ['view', 'add', 'edit', 'delete', 'download'];
 export const ROLES: Record<string, Record<string, string[]>> = {
-  'Directeur Général': { dg: all, legal: all, finance: all, partners: all, marketing: all, portfolio: all, library: all },
+  'Directeur Général': { dg: all, legal: all, finance: all, partners: all, marketing: all, portfolio: all, innovation: all, aiproducts: all, library: all },
+  'Ingénieur': { innovation: all, aiproducts: ['view', 'add', 'edit', 'download'] },
   'Responsable des Affaires Juridiques et Contractuelles': { legal: all },
   'Responsable des Affaires Financières': { finance: all },
   'Collaborateur Finance': { finance: ['view'] },

@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { Plus, Search, Download, Pencil, Trash2, FileText, Briefcase, Upload, ArrowLeft, Target, Scale, AlertTriangle, CalendarClock, Building2, Handshake, Clock, Megaphone, Send, CheckCircle2, ArrowDownLeft, ArrowUpRight, Wallet, BarChart3, PieChart, Gavel, Users, Newspaper } from 'lucide-react';
-import { KINDS, MODULES, ROLES, ACTIONS, PUBLIC_MODULES } from '../lib/schema';
+import { KINDS, MODULES, ROLES, ACTIONS, PUBLIC_MODULES, LOCKED_MODULES } from '../lib/schema';
 import { useApp, Drawer, Empty, Panel, Stats, List, Bars, Orbit, initials, ACCEPT } from './ui';
 import { useFormat } from './records';
 import { FileLink, canPreview } from './viewer';
@@ -34,6 +34,18 @@ export function PoleDashboard({ m }: { m: string }) {
   const item = (x: any, meta?: string) => ({ id: x.id, name: x.name, meta });
   const label = (kind: string, field: string, v: string) => text(KINDS[kind].f.find(f => f.k === field), v);
   const deadlines = (kinds: string[]) => <List title={t('Échéances proches')} icon={CalendarClock} none={t('Aucune échéance à 30 jours')} items={kinds.flatMap(of).filter((x: any) => soon(x.due) && !['Terminé', 'Clôturé', 'Suspendu'].includes(x.status)).sort((a: any, b: any) => a.due.localeCompare(b.due)).map((x: any) => item(x, day(x.due)))} />;
+  if (m === 'presidency') {
+    const today = new Date().toISOString().slice(0, 10);
+    return <>
+      <Stats items={[[t('Messages'), records.filter((r: any) => r.kind === 'message' && r.data.from === 'presidency').length, Send], [t('Documents confidentiels'), of('pnote').length, FileText], [t('Rendez-vous à venir'), of('agenda').filter((x: any) => x.date >= today).length, CalendarClock]]} />
+      <div className="grid"><List title={t('Rendez-vous à venir')} icon={CalendarClock} items={of('agenda').filter((x: any) => x.date >= today).sort((a: any, b: any) => a.date.localeCompare(b.date)).slice(0, 8).map((x: any) => item(x, day(x.date)))} />{deadlines(['goal', 'strategy'])}</div></>;
+  }
+  if (m === 'innovation') return <>
+    <Stats items={[[t('Idées et produits'), of('idea').length, Target], [t('Prototypes'), of('idea').filter((x: any) => x.status === 'Prototype').length, Clock], [t('Prêt à vendre'), of('idea').filter((x: any) => x.status === 'Prêt à vendre').length, CheckCircle2]]} />
+    <div className="grid"><Bars title={t('Produits par étape')} icon={PieChart} items={of('idea').map((x: any) => [x.status && label('idea', 'status', x.status), 1])} />{deadlines(['strategy'])}</div></>;
+  if (m === 'aiproducts') return <>
+    <Stats items={[[t('Produits'), of('aiproduct').length, Briefcase], [t('Prêt à vendre'), of('aiproduct').filter((x: any) => x.status === 'Prêt à vendre').length, CheckCircle2], [t('Commercialisés'), of('aiproduct').filter((x: any) => x.status === 'Commercialisé').length, Handshake]]} />
+    <div className="grid"><List title={t('Produits')} icon={Briefcase} items={of('aiproduct').slice(0, 8).map((x: any) => item(x, x.status && label('aiproduct', 'status', x.status)))} /></div></>;
   if (m === 'dg') return <>
     <Stats items={[[t('Objectifs en cours'), of('goal').filter((x: any) => x.status !== 'Terminé').length, Target], [t('Décisions'), of('decision').length, Gavel], [t('Réunions'), of('meeting').length, Users]]} />
     <div className="grid">{deadlines(['goal'])}<List title={t('Dernières décisions')} icon={Gavel} items={of('decision').slice(0, 6).map((x: any) => item(x, x.date && day(x.date)))} /></div></>;
@@ -142,6 +154,7 @@ export function Admin({ tab }: { tab: number }) {
   const { t, tl, users, audit, send, clear, locale } = useApp();
   const [edit, setEdit] = useState<any>(null);
   const boxes = (m: string) => Object.keys(ACTIONS).filter(a => !(a === 'view' && PUBLIC_MODULES.includes(m)));
+  const open = Object.entries(MODULES).filter(([m]) => !LOCKED_MODULES.includes(m));
   async function save(e: any) {
     e.preventDefault(); const fd = new FormData(e.target), x: any = Object.fromEntries(fd);
     x.id = edit.id; x.active = fd.has('active');
@@ -163,7 +176,7 @@ export function Admin({ tab }: { tab: number }) {
       <label>{t(edit.id ? 'Nouveau mot de passe (vide pour conserver)' : 'Mot de passe initial (10 caractères minimum)')}<input name="password" type="password" minLength={10} required={!edit.id} autoComplete="new-password" /></label>
       {!edit.president && <><h3>{t('Droits d’accès par pôle')}</h3>
         <p><button type="button" className="btn ghost" onClick={suggest}>{t('Appliquer les droits proposés pour ce rôle')}</button></p>
-        {Object.entries(MODULES).map(([m, l]) => <fieldset key={m}><legend>{tl(l)}</legend>{boxes(m).map(a => <label key={a} className="chip"><input type="checkbox" name={'p_' + m} value={a} defaultChecked={edit.perms[m]?.includes(a)} />{tl(ACTIONS[a])}</label>)}</fieldset>)}
+        {open.map(([m, l]) => <fieldset key={m}><legend>{tl(l)}</legend>{boxes(m).map(a => <label key={a} className="chip"><input type="checkbox" name={'p_' + m} value={a} defaultChecked={edit.perms[m]?.includes(a)} />{tl(ACTIONS[a])}</label>)}</fieldset>)}
         <p className="muted small">{t('Tous les comptes peuvent consulter les Projets.')}</p>
         <label className="check"><input type="checkbox" name="active" defaultChecked={!!edit.active} />{t('Compte actif')}</label></>}
       <button className="btn">{t('Enregistrer')}</button></form></Drawer>}

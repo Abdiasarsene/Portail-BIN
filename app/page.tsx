@@ -1,18 +1,19 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { LayoutDashboard, Gavel, Scale, Wallet, Handshake, Megaphone, Briefcase, UserRound, Settings, Bell, LogOut, Menu, Lock, Library as Books } from 'lucide-react';
-import { KINDS, MODULES } from '../lib/schema';
+import { LayoutDashboard, Gavel, Scale, Wallet, Handshake, Megaphone, Briefcase, UserRound, Settings, Bell, LogOut, Menu, Lock, Library as Books, Crown, Lightbulb, Cpu, Mail } from 'lucide-react';
+import { KINDS, MODULES, LOCKED_MODULES, MSG_POLES } from '../lib/schema';
+import { Messages } from './messages';
 import { EN } from '../lib/i18n';
 import { Ctx, Orbit, Empty, initials } from './ui';
 import { Section, Sheets } from './records';
 import { Library } from './library';
 import { Home, PoleDashboard, Portfolio, Account, Admin } from './views';
 
-const ICONS: any = { home: LayoutDashboard, dg: Gavel, legal: Scale, finance: Wallet, partners: Handshake, marketing: Megaphone, portfolio: Briefcase, library: Books, account: UserRound, admin: Settings };
+const ICONS: any = { home: LayoutDashboard, dg: Gavel, legal: Scale, finance: Wallet, partners: Handshake, marketing: Megaphone, portfolio: Briefcase, library: Books, presidency: Crown, innovation: Lightbulb, aiproducts: Cpu, messages: Mail, account: UserRound, admin: Settings };
 
 export default function Page() {
   const [d, setD] = useState<any>(null), [auth, setAuth] = useState<any>(null), [lang, setLang] = useState<'fr' | 'en'>('fr');
-  const [page, setPage] = useState('home'), [sub, setSub] = useState(0), [msg, setMsg] = useState(''), [menu, setMenu] = useState(false);
+  const [page, setPage] = useState('home'), [sub, setSub] = useState(0), [msg, setMsg] = useState(''), [menu, setMenu] = useState(false), [busy, setBusy] = useState('');
 
   const t = (s: string) => lang === 'en' ? EN[s] || s : s;
   const tl = (l: [string, string]) => l[lang === 'en' ? 1 : 0];
@@ -28,7 +29,7 @@ export default function Page() {
     const r = await fetch('/api/' + url, { method, body: body instanceof FormData ? body : body && JSON.stringify(body) }).catch(() => null);
     const j = await r?.json().catch(() => null);
     if (!r?.ok) { setMsg(j?.error || (r?.status === 401 ? 'Session expirée.' : 'Erreur serveur.')); if (r?.status === 401 && url !== 'login') load(); return false; }
-    await load(); return true;
+    await load(); return j || true;
   }
   const toggle = <div className="lang" role="group" aria-label="Language">{(['fr', 'en'] as const).map(l => <button type="button" key={l} aria-pressed={lang === l} onClick={() => { setLang(l); try { localStorage.setItem('lang', l); } catch {} }}>{l.toUpperCase()}</button>)}</div>;
   const error = msg ? <p className="alert" role="alert">{t(msg)}</p> : null;
@@ -58,35 +59,39 @@ export default function Page() {
     </div>);
 
   const { me, notifications } = d;
-  const can = (m: string, a: string) => !!me.president || (a === 'view' && m === 'portfolio') || !!me.perms[m]?.includes(a);
+  const can = (m: string, a: string) => !!me.president || !LOCKED_MODULES.includes(m) && ((a === 'view' && m === 'portfolio') || !!me.perms[m]?.includes(a));
   // Les pièces jointes ont besoin du pôle de chaque enregistrement pour les droits de téléchargement.
   const byId = new Map(d.records.map((r: any) => [r.id, r]));
-  const poleOf = (r: any): string => r.kind === 'sheet' ? r.data.pole : r.kind === 'row' ? (byId.get(r.data.sheet) as any)?.data.pole : KINDS[r.kind]?.m;
+  const poleOf = (r: any): string => r.kind === 'sheet' ? r.data.pole : r.kind === 'message' ? r.data.from : r.kind === 'row' ? (byId.get(r.data.sheet) as any)?.data.pole : KINDS[r.kind]?.m;
   const records = d.records.map((r: any) => ({ ...r, m: poleOf(r) }));
   const go = (p: string) => { setPage(p); setSub(0); setMsg(''); setMenu(false); };
-  const titles: Record<string, string> = { home: t('Tableau de bord'), ...Object.fromEntries(Object.entries(MODULES).map(([k, l]) => [k, tl(l)])), account: t('Mon compte'), admin: t('Administration') };
+  const titles: Record<string, string> = { home: t('Tableau de bord'), messages: t('Messages'), ...Object.fromEntries(Object.entries(MODULES).map(([k, l]) => [k, tl(l)])), account: t('Mon compte'), admin: t('Administration') };
   const locked = (k: string) => k === 'admin' ? !me.president : MODULES[k] ? !can(k, 'view') : false;
   // Onglets d'un pôle : générés depuis le registre.
-  const kinds = Object.keys(KINDS).filter(k => KINDS[k].m === page);
-  const tabs = locked(page) ? [] : page === 'admin' ? [t('Comptes'), t('Journal d’activité')] : page === 'library' ? [] : page === 'portfolio' ? [t('Tableau de bord'), t('Projets'), t('Tableaux')] : MODULES[page] ? [t('Tableau de bord'), ...kinds.map(k => tl(KINDS[k].l)), t('Tableaux')] : [];
+  const dash = { label: t('Tableau de bord'), view: () => <PoleDashboard m={page} /> }, sheets = { label: t('Tableaux'), view: () => <Sheets key={page} pole={page} /> };
+  const mail = MSG_POLES.includes(page) ? [{ label: t('Messages'), view: () => <Messages key={page} pole={page} /> }] : [];
+  const lists = Object.keys(KINDS).filter(k => KINDS[k].m === page).map(k => ({ label: tl(KINDS[k].l), view: () => <Section key={k} kind={k} /> }));
+  const views = locked(page) || page === 'library' || !MODULES[page] ? []
+    : page === 'portfolio' ? [dash, { label: t('Projets'), view: () => <Portfolio /> }, sheets]
+    : page === 'presidency' ? [dash, ...mail, ...lists, sheets] : [dash, ...lists, ...mail, sheets];
+  const tabs = page === 'admin' && !locked(page) ? [t('Comptes'), t('Journal d’activité')] : views.map(v => v.label);
+  const newMail = records.filter((r: any) => r.kind === 'message' && r.uid !== me.id && !r.data.readBy.includes(me.id)).length;
   const unread = notifications.filter((n: any) => n.unread).length;
-  const app = { ...d, records, t, tl, can, send, load, go, error, setMsg, clear: () => setMsg(''), locale: lang === 'en' ? 'en-GB' : 'fr-FR' };
+  const app = { ...d, records, t, tl, can, send, load, go, error, setMsg, busy, setBusy, clear: () => setMsg(''), locale: lang === 'en' ? 'en-GB' : 'fr-FR' };
 
   let content;
-  if (locked(page)) content = <section className="card locked"><Empty icon={Lock} title={t(page === 'admin' ? 'Partie réservée au Président-Fondateur' : 'Accès réservé')} hint={page === 'admin' ? undefined : t('Le Président-Fondateur attribue les accès.')} /></section>;
+  if (locked(page)) { const only = page === 'admin' || LOCKED_MODULES.includes(page); content = <section className="card locked"><Empty icon={Lock} title={t(only ? 'Partie réservée au Président-Fondateur' : 'Accès réservé')} hint={only ? undefined : t('Le Président-Fondateur attribue les accès.')} /></section>; }
   else if (page === 'home') content = <Home />;
+  else if (page === 'messages') content = <Messages />;
   else if (page === 'library') content = <Library />;
   else if (page === 'account') content = <Account />;
   else if (page === 'admin') content = <Admin tab={sub} />;
-  else if (sub === 0) content = <PoleDashboard m={page} />;
-  else if (sub === tabs.length - 1) content = <Sheets key={page} pole={page} />;
-  else if (page === 'portfolio') content = <Portfolio />;
-  else content = <Section key={kinds[sub - 1]} kind={kinds[sub - 1]} />;
+  else content = views[sub]?.view();
 
   return <Ctx.Provider value={app}><div className="app">
     <nav className={menu ? 'open' : ''}>
       <div className="logo-tile"><img src="/logo.png" alt="BIN" /></div>
-      {Object.entries(titles).map(([k, v]) => { const I = ICONS[k]; return <button key={k} className={page === k ? 'on' : ''} aria-current={page === k ? 'page' : undefined} onClick={() => go(k)}><I /><span>{v}</span>{locked(k) && <Lock className="lock" />}</button>; })}
+      {Object.entries(titles).map(([k, v]) => { const I = ICONS[k]; return <button key={k} className={page === k ? 'on' : ''} aria-current={page === k ? 'page' : undefined} onClick={() => go(k)}><I /><span>{v}</span>{k === 'messages' && newMail > 0 && <em className="count">{newMail}</em>}{locked(k) && <Lock className="lock" />}</button>; })}
       <Orbit />
     </nav>
     {menu && <div className="scrim" onClick={() => setMenu(false)} />}
@@ -102,6 +107,7 @@ export default function Page() {
         <div className="title"><h1>{page === 'home' ? `${t('Bonjour')}, ${me.name}` : titles[page]}</h1>{page === 'home' && <p>{new Date().toLocaleDateString(app.locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>}</div>
         {tabs.length > 0 && <div className="tabs" role="tablist">{tabs.map((x, i) => <button key={x} role="tab" aria-selected={sub === i} onClick={() => { setSub(i); setMsg(''); }}>{x}</button>)}</div>}
         {error}
+        {busy && <p className="alert" role="status">{t('Envoi en cours')} : {busy}</p>}
         {content}
       </main></div></div></Ctx.Provider>;
 }
