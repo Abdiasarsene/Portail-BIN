@@ -77,7 +77,7 @@ function RowActions({ onView, onEdit, onDelete }: any) {
 }
 
 export function Section({ kind }: { kind: string }) {
-  const app = useApp(), { t, tl, can, records, send, me, clear, locale } = app, { text } = useFormat();
+  const app = useApp(), { t, tl, can, dgDocs, records, send, me, clear, locale } = app, { text } = useFormat();
   const [search, setSearch] = useState(''), [edit, setEdit] = useState<any>(null), [view, setView] = useState<number | null>(null);
   const k = KINDS[kind], rows = records.filter((r: any) => r.kind === kind);
   const found = rows.filter((r: any) => k.f.map((f: any) => f.t === 'file' ? r.data.files?.[f.k]?.name || '' : text(f, r.data[f.k])).join(' ').toLowerCase().includes(search.toLowerCase()));
@@ -105,7 +105,7 @@ export function Section({ kind }: { kind: string }) {
 
     {r && <Drawer title={text(k.f.find(f => f.k === 'name'), r.data.name)} close={() => setView(null)}>
       <dl>{k.f.filter(f => f.k !== 'name').map(f => <div key={f.k}><dt>{tl(f.l)}</dt><dd><Value f={f} r={r} /></dd></div>)}</dl>
-      {k.media && <><h3>{t('Pièces jointes')}</h3><Attachments r={r} download={can(k.m, 'download')} add={can(k.m, 'add') || can(k.m, 'edit')} remove={can(k.m, 'delete')} /></>}
+      {k.media && <><h3>{t('Pièces jointes')}</h3><Attachments r={r} download={kind === 'pnote' ? dgDocs('download') : can(k.m, 'download')} add={can(k.m, 'add') || can(k.m, 'edit')} remove={can(k.m, 'delete')} /></>}
       {r.created && <p className="muted small">{t('Ajouté par')} {r.author || t('le système')} {t('le')} {new Date(r.created).toLocaleString(locale)}.</p>}
       {kind === 'doc' && <><h3>{t('Commentaires')} ({comments.length})</h3>
         {comments.map((c: any) => <div className="comment" key={c.id}><span className="avatar">{initials(c.author)}</span><div><b>{c.author}</b> <small>{new Date(c.created).toLocaleString(locale)}</small><p>{c.data.text}</p></div>

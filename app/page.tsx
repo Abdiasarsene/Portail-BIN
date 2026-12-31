@@ -59,6 +59,7 @@ export default function Page() {
     </div>);
 
   const { me, notifications } = d;
+  const dgDocs = (a: string) => !!me.president || !!me.perms.dg?.includes('view') && !!me.perms.presidency?.includes(a);
   const can = (m: string, a: string) => !!me.president || !LOCKED_MODULES.includes(m) && ((a === 'view' && m === 'portfolio') || !!me.perms[m]?.includes(a));
   // Les pièces jointes ont besoin du pôle de chaque enregistrement pour les droits de téléchargement.
   const byId = new Map(d.records.map((r: any) => [r.id, r]));
@@ -66,20 +67,21 @@ export default function Page() {
   const records = d.records.map((r: any) => ({ ...r, m: poleOf(r) }));
   const go = (p: string) => { setPage(p); setSub(0); setMsg(''); setMenu(false); };
   const titles: Record<string, string> = { home: t('Tableau de bord'), ...Object.fromEntries(Object.entries(MODULES).map(([k, l]) => [k, tl(l)])), account: t('Mon compte'), admin: t('Administration') };
-  const locked = (k: string) => k === 'admin' ? !me.president : MODULES[k] ? !can(k, 'view') : false;
+  const locked = (k: string) => k === 'admin' ? !me.president : k === 'presidency' ? !dgDocs('view') : MODULES[k] ? !can(k, 'view') : false;
   // Onglets d'un pôle : générés depuis le registre.
   const dash = { label: t('Tableau de bord'), view: () => <PoleDashboard m={page} /> }, sheets = { label: t('Tableaux'), view: () => <Sheets key={page} pole={page} /> };
   const mail = MSG_POLES.includes(page) ? [{ label: t('Messages'), view: () => <Messages key={page} pole={page} /> }] : [];
   const lists = Object.keys(KINDS).filter(k => KINDS[k].m === page).map(k => ({ label: tl(KINDS[k].l), view: () => <Section key={k} kind={k} /> }));
   const views = locked(page) || page === 'library' || !MODULES[page] ? []
+    : page === 'presidency' && !me.president ? lists.slice(0, 1)
     : page === 'portfolio' ? [dash, { label: t('Projets'), view: () => <Portfolio /> }, sheets]
     : page === 'presidency' ? [dash, ...mail, ...lists, sheets] : [dash, ...lists, ...mail, sheets];
   const tabs = page === 'admin' && !locked(page) ? [t('Comptes'), t('Journal d’activité')] : views.map(v => v.label);
   // Messages non lus reçus par un pôle : signalés sur ce pôle seulement.
-  const newMail = (m: string) => locked(m) ? 0 : records.filter((r: any) => r.kind === 'message' && r.data.to.includes(m) && r.uid !== me.id && !r.data.readBy.includes(me.id)).length;
+  const newMail = (m: string) => !can(m, 'view') ? 0 : records.filter((r: any) => r.kind === 'message' && r.data.to.includes(m) && r.uid !== me.id && !r.data.readBy.includes(me.id)).length;
   const openMail = (m: string) => { go(m); setSub(m === 'presidency' ? 1 : Object.values(KINDS).filter(k => k.m === m).length + 1); };
   const unread = notifications.filter((n: any) => n.unread).length;
-  const app = { ...d, records, t, tl, can, send, load, go, error, setMsg, busy, setBusy, clear: () => setMsg(''), locale: lang === 'en' ? 'en-GB' : 'fr-FR' };
+  const app = { ...d, records, t, tl, can, dgDocs, send, load, go, error, setMsg, busy, setBusy, clear: () => setMsg(''), locale: lang === 'en' ? 'en-GB' : 'fr-FR' };
 
   let content;
   if (locked(page)) { const only = page === 'admin' || LOCKED_MODULES.includes(page); content = <section className="card locked"><Empty icon={Lock} title={t(only ? 'Partie réservée au Président-Fondateur' : 'Accès réservé')} hint={only ? undefined : t('Le Président-Fondateur attribue les accès.')} /></section>; }

@@ -177,6 +177,8 @@ export function Admin({ tab }: { tab: number }) {
       {!edit.president && <><h3>{t('Droits d’accès par pôle')}</h3>
         <p><button type="button" className="btn ghost" onClick={suggest}>{t('Appliquer les droits proposés pour ce rôle')}</button></p>
         {open.map(([m, l]) => <fieldset key={m}><legend>{tl(l)}</legend>{boxes(m).map(a => <label key={a} className="chip"><input type="checkbox" name={'p_' + m} value={a} defaultChecked={edit.perms[m]?.includes(a)} />{tl(ACTIONS[a])}</label>)}</fieldset>)}
+        <fieldset><legend>{t('Présidence : Documents confidentiels uniquement')}</legend>{['view', 'download'].map(a => <label key={a} className="chip"><input type="checkbox" name="p_presidency" value={a} defaultChecked={edit.perms.presidency?.includes(a)} />{tl(ACTIONS[a])}</label>)}
+          <small>{t('Pris en compte seulement si le compte a « Consulter » sur la Direction Générale.')}</small></fieldset>
         <p className="muted small">{t('Tous les comptes peuvent consulter les Projets.')}</p>
         <label className="check"><input type="checkbox" name="active" defaultChecked={!!edit.active} />{t('Compte actif')}</label></>}
       <button className="btn">{t('Enregistrer')}</button></form></Drawer>}

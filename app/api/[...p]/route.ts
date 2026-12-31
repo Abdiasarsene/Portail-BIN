@@ -12,6 +12,8 @@ const check = (p: string, h: string) => crypto.timingSafeEqual(Buffer.from(hash(
 const fail = (m: string, s = 400): never => { throw Object.assign(new Error(m), { s }); };
 const log = (u: string, a: string, d = '') => q('INSERT INTO audit(at,user,action,detail) VALUES(?,?,?,?)', now(), u, a, d);
 const can = (u: any, m: string, a: string) => !!u.president || !LOCKED_MODULES.includes(m) && ((a === 'view' && PUBLIC_MODULES.includes(m)) || !!u.perms[m]?.includes(a));
+// Seule ouverture de la Présidence : les Documents confidentiels, en lecture, pour la Direction Générale.
+const dgDocs = (u: any, a: 'view' | 'download') => !!u.president || !!u.perms.dg?.includes('view') && !!u.perms.presidency?.includes(a);
 const password = (p: any) => (typeof p === 'string' && p.length >= 10) ? hash(p) : fail('Mot de passe : 10 caractères minimum.');
 const uuid = () => crypto.randomUUID();
 
@@ -40,6 +42,7 @@ function visible(u: any, r: any, all: any[]): boolean {
   const m = moduleOf(r, all);
   // Un message est lu par son auteur, les membres des pôles concernés et le Président-Fondateur.
   if (r.kind === 'message') return !!u.president || r.uid === u.id || [m!, ...r.data.to].some((x: string) => can(u, x, 'view'));
+  if (r.kind === 'pnote') return dgDocs(u, 'view');
   if (!m || !can(u, m, 'view')) return false;
   if (r.kind === 'asset' && r.data.section && !can(u, r.data.section, 'view')) return false;
   const parent = r.kind === 'row' ? r.data.sheet : r.kind === 'comment' ? r.data.doc : null;
@@ -157,7 +160,9 @@ async function handle(req: Request, path: string[]) {
     const x = await json(), email = String(x.email || '').toLowerCase();
     if (!x.name || !email) fail('Nom et e-mail requis.');
     const perms: Record<string, string[]> = {};
-    for (const m in MODULES) perms[m] = LOCKED_MODULES.includes(m) ? [] : ((x.perms || ROLES[x.role] || {})[m] || []);
+    for (const m in MODULES) perms[m] = ((x.perms || ROLES[x.role] || {})[m] || []);
+    // Présidence : au plus Consulter et Télécharger, et seulement pour un membre de la Direction Générale.
+    perms.presidency = perms.dg.includes('view') && perms.presidency.includes('view') ? perms.presidency.filter(a => a === 'view' || a === 'download') : [];
     if (x.id) {
       const t = (await q('SELECT * FROM users WHERE id=?', x.id))[0] || fail('Compte introuvable.', 404);
       const active = t.president ? 1 : x.active ? 1 : 0;
@@ -203,13 +208,13 @@ async function handle(req: Request, path: string[]) {
       await log(u.email, 'Fichier supprimé', `${p.data.name} : ${m.name}`); return Response.json({ ok: 1 });
     }
     // Les pièces jointes d'un message sont téléchargeables par ses destinataires.
-    const allowed = p.kind === 'message' || can(u, moduleOf(p, all)!, 'download');
+    const allowed = p.kind === 'message' || (p.kind === 'pnote' ? dgDocs(u, 'download') : can(u, moduleOf(p, all)!, 'download'));
     if (dl && allowed) await log(u.email, 'Téléchargement', `${p.data.name} : ${m.name}`);
     return serve(req, m.id, m.name, dl, allowed);
   }
   if (a === 'file' && method === 'GET') {
     const r = target(), file = r.data.files?.[c] || fail('Fichier introuvable.', 404);
-    const allowed = can(u, moduleOf(r, all)!, 'download');
+    const allowed = r.kind === 'pnote' ? dgDocs(u, 'download') : can(u, moduleOf(r, all)!, 'download');
     if (dl && allowed) await log(u.email, 'Téléchargement', file.name);
     return serve(req, file.stored, file.name, dl, allowed);
   }

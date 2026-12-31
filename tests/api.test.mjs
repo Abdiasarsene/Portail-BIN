@@ -154,6 +154,30 @@ test('portail', async t => {
     assert.ok(!(await member.data()).records.some(r => r.id === secret.id));
   });
 
+  await t.test('Direction Générale : Documents confidentiels en lecture seule', async () => {
+    const uid = (await president.data()).users.find(u => u.email === 'm@test.local').id;
+    const rights = perms => president('users', { id: uid, name: 'Membre', email: 'm@test.local', role: 'Membre', active: true, perms });
+    const doc = await (await president.save('pnote', { name: 'Note DG' })).json();
+    await fetch(B + 'media/' + doc.id, { method: 'POST', body: '%PDF-1.4 note', headers: { cookie: president.cookie(), 'x-filename': 'note.pdf' } });
+    const agenda = await (await president.save('agenda', { name: 'Rendez-vous' })).json();
+    const mail = await (await president('message', { from: 'presidency', to: ['legal'], name: 'o', text: 't' })).json();
+    const url = `media/${doc.id}/${(await president.data()).records.find(r => r.id === doc.id).data.media[0].id}`;
+    const sees = async id => (await member.data()).records.some(r => r.id === id);
+    await rights({ presidency: ['view', 'download'] });
+    assert.ok(!(await sees(doc.id)), 'sans la Direction Générale, aucun accès');
+    await rights({ dg: ['view'], presidency: ['view', 'add', 'edit', 'delete'] });
+    assert.ok(await sees(doc.id));
+    assert.ok(!(await sees(agenda.id)) && !(await sees(mail.id)));
+    assert.equal((await member(url)).status, 200);
+    assert.equal((await member(url + '?dl=1')).status, 403);
+    await rights({ dg: ['view'], presidency: ['view', 'download'] });
+    assert.equal((await member(url + '?dl=1')).status, 200);
+    assert.equal((await member.save('pnote', { name: 'x' })).status, 403);
+    assert.equal((await member(url, undefined, 'DELETE')).status, 403);
+    assert.equal((await member('record/' + doc.id, undefined, 'DELETE')).status, 403);
+    assert.equal((await fetch(B + 'media/' + doc.id, { method: 'POST', body: 'x', headers: { cookie: member.cookie(), 'x-filename': 'a.txt' } })).status, 403);
+  });
+
   await t.test('notification pour les personnes autorisées', async () => {
     const id = (await president.data()).users.find(u => u.email === 'm@test.local').id;
     await president('users', { id, name: 'Membre', email: 'm@test.local', role: 'Membre', active: true, perms: { finance: ['view'] } });

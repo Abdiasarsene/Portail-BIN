@@ -23,7 +23,7 @@ function collect(records: any[]): Item[] {
 }
 
 export function Library() {
-  const app = useApp(), { t, tl, can, records, send, clear, locale } = app;
+  const app = useApp(), { t, tl, can, dgDocs, records, send, clear, locale } = app;
   const [search, setSearch] = useState(''), [pole, setPole] = useState<string | null>(null), [type, setType] = useState('');
   const [edit, setEdit] = useState<any>(null), [saving, setSaving] = useState(false);
   const items = collect(records).sort((a, b) => b.at.localeCompare(a.at));
@@ -51,7 +51,8 @@ export function Library() {
   }
 
   const row = (x: Item) => {
-    const download = can(x.m, 'download') || x.url.startsWith('/api/media/') && records.some((r: any) => r.kind === 'message' && x.url.startsWith(`/api/media/${r.id}/`));
+    // Hors Direction Générale autorisée, seul le président voit des fichiers de la Présidence hors messages.
+    const download = (x.m === 'presidency' ? dgDocs('download') : can(x.m, 'download')) || x.url.startsWith('/api/media/') && records.some((r: any) => r.kind === 'message' && x.url.startsWith(`/api/media/${r.id}/`));
     const I = TYPES.find(y => y[0] === typeOf(x.file))![2];
     return <tr key={x.key}>
       <td className="main">{canPreview(x.file) ? <FileLink url={x.url} name={x.file} download={download}><I size={18} />{x.name}</FileLink>
