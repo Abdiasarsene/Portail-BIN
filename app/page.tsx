@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { LayoutDashboard, Gavel, Scale, Wallet, Handshake, Megaphone, Briefcase, UserRound, Settings, Bell, LogOut, Menu, Lock, Library as Books, Crown, Lightbulb, Cpu, Volume2, VolumeX, X } from 'lucide-react';
+import { LayoutDashboard, Gavel, Scale, Wallet, Handshake, Megaphone, Briefcase, UserRound, Settings, Bell, LogOut, Menu, Lock, Library as Books, Crown, Lightbulb, Cpu, Volume2, VolumeX, X, MessageSquare } from 'lucide-react';
 import { KINDS, MODULES, LOCKED_MODULES, MSG_POLES } from '../lib/schema';
 import { Messages } from './messages';
 import { useAlerts } from './alerts';
@@ -79,12 +79,14 @@ export default function Page() {
     : page === 'presidency' && !me.president ? lists.slice(0, 1)
     : page === 'portfolio' ? [{ label: t('Projets'), view: () => <Portfolio /> }, dash, sheets]
     : page === 'aiproducts' ? [{ label: t('Produits'), view: () => <Section key="aiproduct" kind="aiproduct" cards={Products} /> }, ...mail, sheets]
-    : page === 'presidency' ? [dash, ...mail, ...lists, sheets] : [dash, ...lists, ...mail, sheets];
+    : page === 'presidency' ? [dash, ...mail, ...lists, sheets] : [dash, ...mail, ...lists, sheets];
   const tabs = page === 'admin' && !locked(page) ? [t('Comptes'), t('Journal d’activité')] : views.map(v => v.label);
   // Messages non lus reçus par un pôle : signalés sur ce pôle seulement.
   const newMail = (m: string) => !can(m, 'view') ? 0 : records.filter((r: any) => r.kind === 'message' && r.data.to.includes(m) && r.uid !== me.id && !r.data.readBy.includes(me.id)).length;
   const openMail = (m: string, id: number) => { go(m); setSub(-1); setFocus(id); };
-  const at = sub === -1 ? Math.max(0, views.findIndex((v: any) => v.mail)) : sub;
+  const mailAt = views.findIndex((v: any) => v.mail);
+  const at = sub === -1 ? Math.max(0, mailAt) : sub;
+  const unreadHere = mailAt < 0 ? 0 : newMail(page);
   const unread = notifications.filter((n: any) => n.unread).length;
   const app = { ...d, records, t, tl, can, dgDocs, send, load, go, openMail, focus, setFocus, newMail, error, setMsg, busy, setBusy, clear: () => setMsg(''), locale: lang === 'en' ? 'en-GB' : 'fr-FR' };
 
@@ -114,8 +116,9 @@ export default function Page() {
         <details className="drop"><summary><span className="avatar">{initials(me.name)}</span><span className="who"><b>{me.name}</b><small>{me.role}</small></span></summary><div><p>{me.email}</p><button className="btn wide" onClick={async () => { await send('logout'); setPage('home'); }}><LogOut />{t('Se déconnecter')}</button></div></details>
       </header>
       <main>
-        <div className="title"><h1>{page === 'home' ? `${t('Bonjour')}, ${me.name}` : titles[page]}</h1>{page === 'home' && <p>{new Date().toLocaleDateString(app.locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>}</div>
-        {tabs.length > 0 && <div className="tabs" role="tablist">{tabs.map((x, i) => <button key={x} role="tab" aria-selected={at === i} onClick={() => { setSub(i); setMsg(''); }}>{x}</button>)}</div>}
+        <div className="title"><h1>{page === 'home' ? `${t('Bonjour')}, ${me.name}` : titles[page]}</h1>{page === 'home' && <p>{new Date().toLocaleDateString(app.locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>}
+          {mailAt >= 0 && <button type="button" className={'mail-btn' + (unreadHere ? ' new' : '')} aria-pressed={at === mailAt} onClick={() => { setSub(mailAt); setMsg(''); }}><MessageSquare />{t('Messages')}{unreadHere > 0 && <em className="count">{unreadHere}</em>}</button>}</div>
+        {tabs.length > 0 && <div className="tabs" role="tablist">{tabs.map((x, i) => <button key={x} role="tab" aria-selected={at === i} onClick={() => { setSub(i); setMsg(''); }}>{x}{i === mailAt && unreadHere > 0 && <em className="count">{unreadHere}</em>}</button>)}</div>}
         {error}
         {busy && <p className="alert" role="status">{t('Envoi en cours')} : {busy}</p>}
         {content}
