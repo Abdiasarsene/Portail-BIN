@@ -57,6 +57,13 @@ test('portail', async t => {
     assert.equal(await (await president(`file/${doc.id}/file`)).text(), '%PDF-1.4 ancien');
   });
 
+  await t.test('graphiques généraux : des nombres seulement, ni Finance ni Présidence', async () => {
+    const d = await president.data();
+    assert.ok(d.charts.activity.every(([m, n]) => !['finance', 'presidency', 'library'].includes(m) && typeof n === 'number'));
+    assert.equal(d.charts.months.length, 6);
+    for (const counts of [d.charts.projects, d.charts.products]) assert.ok(Object.values(counts).every(n => typeof n === 'number'));
+  });
+
   await t.test('dépense : facture obligatoire', async () => {
     const x = { name: 'Achat de test', amount: '2500', status: 'À payer' };
     assert.equal((await president.save('expense', x)).status, 400);

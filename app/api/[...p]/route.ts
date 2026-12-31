@@ -144,13 +144,19 @@ async function handle(req: Request, path: string[]) {
       marketing: { campaigns: count('campaign', d => d.status !== 'Terminé'), published: count('post', d => d.status === 'Publiée') },
       portfolio: { projects: count('project'), companies: new Set(all.filter(r => r.kind === 'project').map(r => r.data.company)).size },
     };
+    // Graphiques du tableau de bord général : des nombres seulement, ni Finance ni Présidence.
+    const shown = ['dg', 'legal', 'partners', 'marketing', 'portfolio', 'innovation', 'aiproducts'];
+    const counted = all.filter(r => r.kind !== 'category' && shown.includes(KINDS[r.kind]?.m));
+    const by = (k: string) => all.filter(r => r.kind === k).reduce((o: any, r) => (o[r.data.status || ''] = (o[r.data.status || ''] || 0) + 1, o), {});
+    const months = [5, 4, 3, 2, 1, 0].map(i => { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - i); return d.toISOString().slice(0, 7); });
+    const charts = { activity: shown.map(m => [m, counted.filter(r => KINDS[r.kind].m === m).length]), months: months.map(k => [k, counted.filter(r => r.created?.startsWith(k)).length]), projects: by('project'), products: by('aiproduct') };
     // Notifications : ajouts et mises à jour faits par d'autres, limités à ce que le compte peut voir.
     const notifications = mine.filter(r => r.updated && (r.data.by ?? r.uid) !== u.id).sort((x, y) => y.updated.localeCompare(x.updated)).slice(0, 20).map(r => {
       const parent = r.data.sheet || r.data.doc;
-      return { id: r.id, m: r.kind === 'message' ? [...r.data.to, r.data.from].find((x: string) => can(u, x, 'view')) || r.data.from : moduleOf(r, all), kind: r.kind, name: parent ? all.find(x => x.id === parent)?.data.name : r.data.name, author: r.data.byName || r.author, at: r.updated, isNew: r.created === r.updated, unread: r.updated > (u.seen || '') };
+      return { id: r.id, from: r.kind === 'message' ? r.data.from : undefined, m: r.kind === 'message' ? [...r.data.to, r.data.from].find((x: string) => can(u, x, 'view')) || r.data.from : moduleOf(r, all), kind: r.kind, name: parent ? all.find(x => x.id === parent)?.data.name : r.data.name, author: r.data.byName || r.author, at: r.updated, isNew: r.created === r.updated, unread: r.updated > (u.seen || '') };
     });
     const news = all.filter(r => r.kind === 'news').slice(0, 6).map(r => ({ id: r.id, name: r.data.name, description: r.data.description, date: r.created }));
-    return Response.json({ me: u, records: mine, overview, news, notifications,
+    return Response.json({ me: u, records: mine, overview, charts, news, notifications,
       users: users.map(x => u.president ? { ...x, perms: JSON.parse(x.perms) } : { id: x.id, name: x.name }),
       audit: u.president ? await q('SELECT * FROM audit ORDER BY id DESC LIMIT 500') : [] });
   }

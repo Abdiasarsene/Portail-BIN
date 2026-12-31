@@ -4,13 +4,23 @@ import { Plus, Search, Download, Pencil, Trash2, FileText, Briefcase, Upload, Ar
 import { KINDS, MODULES, ROLES, ACTIONS, PUBLIC_MODULES, LOCKED_MODULES } from '../lib/schema';
 import { useApp, Drawer, Empty, Panel, Stats, List, Bars, Orbit, initials, ACCEPT } from './ui';
 import { useFormat } from './records';
+import { Donut, Months } from './charts';
+import { Hero, Steps } from './showcase';
 import { FileLink, canPreview } from './viewer';
 
 const soon = (d: string) => d && new Date(d).getTime() - Date.now() < 30 * 864e5;
 
 // Tableau de bord général : visible par tous, sans aucune information financière.
 export function Home() {
-  const { t, tl, overview: o, news, records, go } = useApp(), { day } = useFormat();
+  const { t, tl, overview: o, charts, news, records, go, me, users, openMail, newMail } = useApp(), { day, text } = useFormat();
+  // « Ma journée » : ce qui me concerne, selon mes droits.
+  const inbox = records.filter((r: any) => r.kind === 'message' && r.uid !== me.id && !r.data.readBy.includes(me.id) && r.data.to.some((m: string) => newMail(m) > 0 && (!me.president || m === 'presidency')))
+    .sort((a: any, b: any) => b.created.localeCompare(a.created)).slice(0, 5);
+  const today = new Date().toISOString().slice(0, 10);
+  const due = records.filter((r: any) => ['goal', 'doc', 'case', 'follow', 'campaign', 'strategy', 'agenda'].includes(r.kind))
+    .map((r: any) => ({ id: r.id, name: r.data.name, m: r.m, date: r.kind === 'agenda' ? r.data.date : r.data.due, done: ['Terminé', 'Clôturé', 'Suspendu'].includes(r.data.status) }))
+    .filter((x: any) => x.date && !x.done && x.date >= today && soon(x.date)).sort((a: any, b: any) => a.date.localeCompare(b.date)).slice(0, 5);
+  const status = (kind: string, data: any): [string, number][] => { const f = KINDS[kind].f.find(f => f.k === 'status')!; return Object.entries(data).map(([k, v]) => [k ? text(f, k) : t('Non renseigné'), v as number]); };
   const cards: [string, any, [string, number][]][] = [
     ['dg', Gavel, [['Objectifs en cours', o.dg.goals], ['Réunions', o.dg.meetings]]],
     ['legal', Scale, [['Documents', o.legal.documents]]],
@@ -21,6 +31,18 @@ export function Home() {
   return <>
     <section className="news"><Orbit /><h3><Newspaper />{t('Informations clés')}</h3>
       {news.length ? <div>{news.map((n: any) => <article key={n.id}><small>{day(n.date)}</small><b>{n.name}</b><p>{n.description}</p></article>)}</div> : <p>{t('Aucune information publiée')}</p>}</section>
+    <h3 className="section-title">{t('Ma journée')}</h3>
+    <div className="grid day">
+      <Panel title={t('Messages non lus')}>{inbox.length ? <ul className="list">{inbox.map((r: any) => { const pole = r.data.to.find((m: string) => newMail(m) > 0); return <li key={r.id}><span className="avatar">{initials(r.author)}</span><button type="button" className="filelink" onClick={() => openMail(pole, r.id)}><span><b>{r.author} · {tl(MODULES[r.data.from])}</b><small>{r.data.name}</small></span></button></li>; })}</ul> : <Empty icon={CheckCircle2} title={t('Aucun message en attente')} />}</Panel>
+      <Panel title={t('Échéances proches')}>{due.length ? <ul className="list">{due.map((x: any) => <li key={x.id}><span className="ico"><CalendarClock /></span><button type="button" className="filelink" onClick={() => go(x.m)}><span><b>{x.name}</b><small>{day(x.date)} · {tl(MODULES[x.m])}</small></span></button></li>)}</ul> : <Empty icon={CalendarClock} title={t('Aucune échéance à 30 jours')} />}</Panel>
+    </div>
+    <h3 className="section-title">{t('BIN en chiffres')}</h3>
+    <div className="grid charts">
+      <Donut title={t('Contenus par pôle')} icon={PieChart} items={charts.activity.map(([m, v]: any) => [tl(MODULES[m]), v])} />
+      <Donut title={t('Projets par avancement')} icon={Briefcase} items={status('project', charts.projects)} />
+      <Donut title={t('Produits IA par étape')} icon={PieChart} items={status('aiproduct', charts.products)} />
+      <Months title={t('Activité des 6 derniers mois')} items={charts.months} />
+    </div>
     <h3 className="section-title">{t('Les pôles en un coup d’œil')}</h3>
     <div className="poles">{cards.map(([m, I, items]) => <button key={m} className="card pole" onClick={() => go(m)}><span className="ico"><I /></span><b>{tl(MODULES[m])}</b><dl>{items.map(([k, v]) => <div key={k}><dt>{t(k)}</dt><dd>{v}</dd></div>)}</dl></button>)}</div>
     <div className="grid"><List title={t('Projets récents')} icon={Briefcase} none={t('Aucun projet pour le moment')} items={records.filter((r: any) => r.kind === 'project').slice(0, 5).map((r: any) => ({ id: r.id, name: r.data.name, meta: r.data.company }))} /></div>
@@ -113,7 +135,10 @@ export function Portfolio() {
     }
     setBusy(''); await load();
   }
+  const stages = k.f.find(f => f.k === 'status')!.o;
   return <>
+    {!company && <Hero kicker="Bureau d’Ingénierie Numérique" title={t('Projets')} text={t('Les propositions et projets que BIN porte auprès des institutions et des entreprises.')}
+      stats={[[t('Projets'), projects.length], [t('Entreprises'), names.length], [t('Retenus'), projects.filter((p: any) => p.data.status === 'Retenu').length]]} />}
     <div className="toolbar">
       {company && <button className="btn ghost" onClick={() => { setCompany(''); setSearch(''); }}><ArrowLeft />{t('Toutes les entreprises')}</button>}
       <div className="search"><Search /><input placeholder={t(company ? 'Rechercher un projet' : 'Rechercher une entreprise')} value={search} onChange={e => setSearch(e.target.value)} /></div>
@@ -121,7 +146,7 @@ export function Portfolio() {
       {can('portfolio', 'add') && <button className="btn" onClick={() => { clear(); setEdit({ data: { company } }); }}><Plus />{t('Nouveau projet')}</button>}
     </div>
     {busy && <p className="alert" role="status">{t('Envoi en cours')} : {busy}</p>}
-    {!company ? (names.length ? <div className="companies">{names.filter(n => n.toLowerCase().includes(q)).map(n => <button key={n} className="card company" onClick={() => { setCompany(n); setSearch(''); }}><span className="avatar big">{initials(n)}</span><b>{n}</b><small>{projects.filter((p: any) => p.data.company === n).length}</small></button>)}</div>
+    {!company ? (names.length ? <div className="companies">{names.filter(n => n.toLowerCase().includes(q)).map(n => <button key={n} className="card company" onClick={() => { setCompany(n); setSearch(''); }}><span className="avatar big">{initials(n)}</span><b>{n}</b><small>{projects.filter((p: any) => p.data.company === n).length} {t('projet(s)')}</small><i className="progress" title={t('Retenus')}><i style={{ width: `${projects.filter((p: any) => p.data.company === n && p.data.status === 'Retenu').length / projects.filter((p: any) => p.data.company === n).length * 100}%` }} /></i></button>)}</div>
       : <section className="card"><Empty icon={Briefcase} title={t('Aucun projet pour le moment')} /></section>)
       : <><h2 className="company-title">{company}</h2>{shown.map((p: any) => {
         const media: any[] = p.data.media || [], visuals = media.filter(m => /^(jpe?g|png|gif|webp|mp4|webm)$/.test(m.ext)), docs = media.filter(m => !visuals.includes(m));
@@ -129,6 +154,7 @@ export function Portfolio() {
         return <section className="card project" key={p.id}>
           <div className="project-head"><div><h3>{p.data.name}</h3>{p.data.status && <span className="badge soft">{text(k.f.find(f => f.k === 'status'), p.data.status)}</span>}</div>
             <div>{can('portfolio', 'edit') && <button className="icon" aria-label={t('Modifier le projet')} onClick={() => { clear(); setEdit(p); }}><Pencil /></button>}{can('portfolio', 'delete') && <button className="icon" aria-label={t('Supprimer')} onClick={() => confirm(t('Supprimer ce projet ?')) && send('record/' + p.id, undefined, 'DELETE')}><Trash2 /></button>}</div></div>
+          {p.data.status && <Steps steps={p.data.status === 'Non retenu' ? [...stages.slice(0, 3), stages[4]] : stages.slice(0, 4)} value={p.data.status} />}
           {p.data.description && <p className="description">{p.data.description}</p>}
           {visuals.length > 0 && <div className="gallery">{visuals.map(m => <figure key={m.id}>{/^(mp4|webm)$/.test(m.ext) ? <video src={src(p, m)} controls controlsList={download ? undefined : 'nodownload'} onContextMenu={download ? undefined : e => e.preventDefault()} preload="metadata" /> : <FileLink url={src(p, m)} name={m.name} download={download}><img src={src(p, m)} alt={m.name} loading="lazy" draggable={false} /></FileLink>}<figcaption><span>{m.name}</span>{download && <a className="icon" href={src(p, m) + '?dl=1'} aria-label={t('Télécharger')}><Download /></a>}{remove(m)}</figcaption></figure>)}</div>}
           {docs.length > 0 && <ul className="list">{docs.map(m => <li key={m.id}><span className="ico"><FileText /></span><div>{canPreview(m.name) ? <FileLink url={src(p, m)} name={m.name} download={download}><b>{m.name}</b></FileLink> : <b>{m.name}</b>}<small>{(m.size / 1048576).toFixed(1)} Mo</small></div><span className="spacer" />{download && <a className="icon" href={src(p, m) + '?dl=1'} aria-label={t('Télécharger')}><Download /></a>}{remove(m)}</li>)}</ul>}

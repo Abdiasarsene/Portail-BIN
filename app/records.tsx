@@ -76,7 +76,7 @@ function RowActions({ onView, onEdit, onDelete }: any) {
   </td>;
 }
 
-export function Section({ kind }: { kind: string }) {
+export function Section({ kind, cards: Cards }: { kind: string; cards?: any }) {
   const app = useApp(), { t, tl, can, dgDocs, records, send, me, clear, locale } = app, { text } = useFormat();
   const [search, setSearch] = useState(''), [edit, setEdit] = useState<any>(null), [view, setView] = useState<number | null>(null);
   const k = KINDS[kind], rows = records.filter((r: any) => r.kind === kind);
@@ -98,10 +98,11 @@ export function Section({ kind }: { kind: string }) {
   const exportRows = (type: any) => exporter(type, k.f.filter(f => f.t !== 'users').map(f => tl(f.l)), found.map((r: any) => k.f.filter(f => f.t !== 'users').map(f => f.t === 'file' ? r.data.files?.[f.k]?.name || '' : f.t === 'money' ? Number(r.data[f.k] || 0) : text(f, r.data[f.k]))), tl(k.l));
   return <>
     <Toolbar search={search} setSearch={setSearch} onAdd={can(k.m, 'add') && (() => open({ data: {} }))} onExport={can(k.m, 'download') && exportRows} />
-    <section className="card flush">{!found.length ? <Empty icon={FileText} title={search ? t('Aucun résultat') : t('Aucun élément enregistré')} /> : <div className="scroll"><table>
+    {Cards ? <Cards rows={found} total={rows} view={(r: any) => { clear(); setView(r.id); }} edit={can(k.m, 'edit') && open} remove={can(k.m, 'delete') && ((r: any) => confirm(t('Supprimer cet élément ?')) && send('record/' + r.id, undefined, 'DELETE'))} />
+    : <section className="card flush">{!found.length ? <Empty icon={FileText} title={search ? t('Aucun résultat') : t('Aucun élément enregistré')} /> : <div className="scroll"><table>
       <thead><tr>{cols.map(f => <th key={f.k}>{tl(f.l)}</th>)}<th /></tr></thead>
       <tbody>{found.map((r: any) => <tr key={r.id}>{cols.map(f => <td key={f.k} className={f.k === 'name' ? 'main' : f.t === 'money' ? 'num' : f.t === 'area' ? 'detail' : ''}><Value f={f} r={r} />{f.k === 'name' && r.data.media?.length > 0 && <small> <Paperclip size={14} />{r.data.media.length}</small>}</td>)}
-        <RowActions onView={() => { clear(); setView(r.id); }} onEdit={can(k.m, 'edit') && (() => open(r))} onDelete={can(k.m, 'delete') && (() => confirm(t('Supprimer cet élément ?')) && send('record/' + r.id, undefined, 'DELETE'))} /></tr>)}</tbody></table></div>}</section>
+        <RowActions onView={() => { clear(); setView(r.id); }} onEdit={can(k.m, 'edit') && (() => open(r))} onDelete={can(k.m, 'delete') && (() => confirm(t('Supprimer cet élément ?')) && send('record/' + r.id, undefined, 'DELETE'))} /></tr>)}</tbody></table></div>}</section>}
 
     {r && <Drawer title={text(k.f.find(f => f.k === 'name'), r.data.name)} close={() => setView(null)}>
       <dl>{k.f.filter(f => f.k !== 'name').map(f => <div key={f.k}><dt>{tl(f.l)}</dt><dd><Value f={f} r={r} /></dd></div>)}</dl>
